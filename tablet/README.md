@@ -1,51 +1,69 @@
-# PureNotes for tablets
+# 📝 PureNotes for tablets
 
-A native Android (Kotlin, Jetpack Compose) version of PureNotes that runs entirely on the tablet.
-No Mac, no iPhone backup and no file copying is needed.
+**Your Apple Notes, on an Android tablet, with no Mac in sight.**
 
-## How it works
+You tick off "mjölk" on the tablet, and a few seconds later it is ticked on your iPhone too.
+No export, no backup to copy over, no file permissions. Just sign in to iCloud and go.
 
-1. Tap **Logga in** and sign in to iCloud with your Apple ID, password and two-factor code. The
-   sign-in is Apple's own page at www.icloud.com, shown inside the app.
-2. The app reads your notes from iCloud and keeps a copy in its private storage, so they stay
-   readable offline.
-3. **Uppdatera** fetches them again.
+## What it does
 
-The session never leaves the WebView. Each iCloud call is made by script inside the icloud.com
-page, the same way the iCloud web app makes it, and only the answer comes back to the app. The
-app reads three things from the page's own sign-in answer: the account id, the CloudKit host, and
-the page's build numbers. It does not read cookies or tokens.
+| | |
+|---|---|
+| ✅ **Checklists** | Round checkboxes, just like Notes. Tap to tick, tap again to untick. |
+| ✍️ **Editing** | Type, press Enter, add items. It saves itself a moment after you stop. |
+| 🔎 **Search** | Searches titles and text, across every note. |
+| 🗂️ **Split view** | List on the left, note on the right, even in portrait. |
+| 🌙 **Dark mode** | Follows the system. Notes gold in both, with readable contrast. |
+| ✈️ **Offline** | A copy stays on the tablet, so your notes are there on a plane too. |
 
-**Logga ut och rensa plattan** removes the session cookies and the local copy.
+## Getting started
 
-## Editing
+1. Install the APK (see [Building](#building)).
+2. Tap **Logga in** and sign in on Apple's own iCloud page, two-factor code and all.
+   Tick "keep me signed in" and you won't have to do it again.
+3. Your notes appear. Pull down to fetch them again.
 
-Tap a checkbox to tick it, type in a note, press Enter for a new line (an empty checklist item
-plus Enter ends the list), and use the checklist button to turn a line into a checklist item or
-back. Changes are saved to iCloud a moment after you stop typing.
+To leave, use **⋯ › Logga ut…**: the sign-in and the local copy are both wiped from the tablet.
+Your notes in iCloud are not touched.
 
-A save reads the note from iCloud first. If the note changed elsewhere since it was opened,
-nothing is sent, the latest version is shown, and you redo the change. Otherwise one
-`records/modify` goes out with the record's change tag, so iCloud refuses it if the note changed
-in between. The text is edited with `NoteDoc`, a line-for-line port of the edit code in the
-private ICLOUD-SDK: the edit history (a CRDT) is kept as Notes merges it, under this app's own
-writer id. The unit tests replay vectors that the Python code made and compare the result byte
-for byte (`app/src/test/resources/notedoc-vectors-gen.py`).
+## How it talks to iCloud
 
-## Limits
+The app never sees your password or your session. You sign in on icloud.com inside a WebView,
+and every call to iCloud is made by a small script inside that page, exactly as the iCloud web
+app makes it. Only the answer comes back to the app. From the sign-in it reads just three things:
+your account id, which iCloud server holds your data, and the page's build numbers.
 
-- The title line cannot be changed, and new notes cannot be made yet.
-- Notes with headings, bulleted or numbered lists, links, indents, tables or attachments are
-  shown but not changed.
-- Locked (password-protected) notes are listed but cannot be opened.
-- Attachments and drawings are not shown. Only the text is.
-- Advanced Data Protection must be off, or iCloud web access must be enabled. Otherwise
-  icloud.com cannot read notes, and this app cannot either.
+## Why your notes stay in one piece
+
+A note in iCloud is not plain text. It carries its whole edit history, so your iPhone, your Mac
+and this tablet can each change it and still agree in the end. Get that history wrong and a Mac
+quietly keeps its own copy, and you end up with two notes called "Willys". 🛒🛒
+
+So the app is careful:
+
+- **One edit engine.** `NoteDoc` is a line-for-line port of a Python implementation that already
+  writes real notes. The unit tests replay a few hundred edits made by the Python code and demand
+  the same bytes back (`app/src/test/resources/notedoc-vectors-gen.py`).
+- **Look before you write.** Every save first reads the note fresh. If someone changed it
+  elsewhere in the meantime, nothing is sent; you see the latest version and redo your change.
+- **One shot.** The change goes out once, tagged with the version it was based on, so iCloud
+  itself refuses it if the note moved underneath.
+- **Its own name.** The tablet signs its edits with its own writer id.
+
+## What it doesn't do (yet)
+
+- 🔒 Locked notes are listed but stay closed.
+- 🖼️ Pictures, drawings and attachments are not shown, only the text.
+- 📐 Notes with headings, bulleted or numbered lists, links, tables or attachments can be read but
+  not changed.
+- 🆕 The title line can't be changed, and there is no "new note" button yet.
+- 🛡️ With Advanced Data Protection on, iCloud web access must be enabled, or icloud.com (and so
+  this app) cannot read your notes.
 
 ## Building
 
-The app builds on GitHub Actions (`.github/workflows/tablet.yml`). Every push that touches
-`tablet/` runs the unit tests and uploads `app-debug.apk` as an artifact. A stable signing key
-comes from the repository secret `DEBUG_KEYSTORE_B64`, so a new build installs over the old one.
+GitHub Actions builds it (`.github/workflows/tablet.yml`): every push that touches `tablet/` runs
+the unit tests and uploads `app-debug.apk`. A fixed signing key from the repository secret
+`DEBUG_KEYSTORE_B64` lets each new build install over the last one.
 
 Locally: `cd tablet && gradle :app:assembleDebug` (Gradle 8.10, JDK 17, Android SDK 35).
