@@ -477,17 +477,17 @@ private fun NoteDetail(
                     note.body == null -> Text("Texten i den här anteckningen kunde inte läsas.",
                         style = Type.body, color = c.secondaryLabel)
                     else -> {
+                        val rich = remember(note.id, note.packed) {
+                            note.packed?.let { p -> runCatching { RichText.body(RichText.decode(p)) }.getOrNull() }
+                        }
                         val why = when {
                             !signedIn -> "Logga in på iCloud för att ändra anteckningen."
-                            doc?.readOnly != null || doc == null ->
-                                "Visas som i Notes. Ändra den på en Apple-enhet: den har innehåll som appen inte kan skriva (tabeller, bilder eller teckenformat)."
+                            doc?.readOnly != null || doc == null -> "Ändra den här anteckningen på en Apple-enhet: den har " +
+                                (if (rich != null) readOnlyReason(rich) else "innehåll som appen inte kan skriva") + "."
                             else -> null
                         }
                         if (why != null) {
                             Text(why, Modifier.padding(bottom = 12.dp), style = Type.footnote, color = c.secondaryLabel)
-                        }
-                        val rich = remember(note.id, note.packed) {
-                            note.packed?.let { p -> runCatching { RichText.body(RichText.decode(p)) }.getOrNull() }
                         }
                         when {
                             rich != null -> RichBody(rich, loadAttachments)
@@ -733,3 +733,29 @@ private fun shortDate(ms: Long): String {
 }
 
 private fun longDate(ms: Long): String = SimpleDateFormat("d MMMM yyyy 'kl.' HH:mm", sv).format(Date(ms))
+
+/** What in a note this app shows but cannot write, in words. */
+private fun readOnlyReason(lines: List<RichText.Line>): String {
+    val what = LinkedHashSet<String>()
+    for (l in lines) {
+        for (a in l.attachments.values) what.add(
+            when {
+                a.uti == "com.apple.notes.table" -> "tabeller"
+                a.uti.contains("hashtag") || a.uti.contains("inlinetextattachment") -> "taggar"
+                a.uti.contains("audio") -> "ljud"
+                else -> "bilagor"
+            }
+        )
+        when (l.kind) {
+            NoteText.HEADING, NoteText.SUBHEADING -> what.add("rubriker")
+            NoteText.BULLETED, NoteText.DASHED, NoteText.NUMBERED -> what.add("listor")
+            NoteText.MONO -> what.add("kodstycken")
+        }
+        if (l.quote) what.add("citat")
+        if (l.spans.any { it.link != null }) what.add("länkar")
+        if (l.spans.any { it.bold || it.italic || it.underline || it.strike }) what.add("teckenformat")
+    }
+    if (what.isEmpty()) return "formatering som appen inte kan skriva"
+    val list = what.toList()
+    return if (list.size == 1) list[0] else list.dropLast(1).joinToString(", ") + " och " + list.last()
+}

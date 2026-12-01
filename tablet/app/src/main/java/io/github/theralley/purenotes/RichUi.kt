@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -183,7 +184,7 @@ private fun parts(line: RichText.Line, atts: Map<String, AttView>, c: NotesColor
         val span = line.spans.firstOrNull { i >= it.start && i < it.end }
         var j = i + 1
         while (j < text.length && text[j] != RichText.OBJECT && line.spans.firstOrNull { j >= it.start && j < it.end } == span) j++
-        val seg = text.substring(i, j)
+        val seg = text.substring(i, j).replace('\u2028', '\n')
         if (span == null) {
             b.append(seg)
         } else {
@@ -228,7 +229,8 @@ private fun AttachmentBlock(view: AttView) {
                     Image(
                         bmp.asImageBitmap(), contentDescription = view.title ?: "Bild",
                         contentScale = ContentScale.FillWidth,
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                        // A small picture (an emoji, an icon) keeps its size instead of being blown up.
+                        modifier = Modifier.widthIn(max = (bmp.width / 2).coerceAtLeast(48).dp).fillMaxWidth().clip(RoundedCornerShape(10.dp))
                             .border(0.5.dp, c.separator, RoundedCornerShape(10.dp)).clickable { open = true },
                     )
                 }
