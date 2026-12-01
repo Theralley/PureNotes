@@ -436,16 +436,19 @@ private fun NoteDetail(note: Note, showBack: Boolean, onBack: () -> Unit) {
 }
 
 private fun grouped(notes: List<Note>): List<Pair<String, List<Note>>> {
-    val now = System.currentTimeMillis()
+    // Calendar days, as Notes groups them: today, yesterday, then the previous 7 and 30 days.
     val day = 24L * 3600 * 1000
+    val midnight = Calendar.getInstance().apply {
+        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
     val out = LinkedHashMap<String, MutableList<Note>>()
     val month = SimpleDateFormat("LLLL yyyy", Locale("sv", "SE"))
     for (n in notes) {
-        val age = now - n.modified
         val key = when {
-            age < day -> "I dag"
-            age < 7 * day -> "Föregående 7 dagar"
-            age < 30 * day -> "Föregående 30 dagar"
+            n.modified >= midnight -> "I dag"
+            n.modified >= midnight - day -> "I går"
+            n.modified >= midnight - 7 * day -> "Föregående 7 dagar"
+            n.modified >= midnight - 30 * day -> "Föregående 30 dagar"
             else -> month.format(Date(n.modified)).replaceFirstChar { it.uppercase() }
         }
         out.getOrPut(key) { mutableListOf() }.add(n)
