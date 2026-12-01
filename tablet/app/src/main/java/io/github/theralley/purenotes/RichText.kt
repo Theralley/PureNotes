@@ -199,7 +199,9 @@ object TableData {
             }
         }
         // Rows and columns with nothing in them at the end are left over from editing.
-        return grid.map { it.toList() }
+        val rowsUsed = grid.indexOfLast { r -> r.any { it.isNotBlank() } } + 1
+        val colsUsed = (0 until cols.second).lastOrNull { c -> grid.any { it[c].isNotBlank() } }?.plus(1) ?: 0
+        return grid.take(rowsUsed).map { it.take(colsUsed) }
     }
 }
 
