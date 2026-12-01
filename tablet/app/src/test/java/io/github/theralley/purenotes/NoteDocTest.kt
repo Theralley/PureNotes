@@ -50,7 +50,7 @@ class NoteDocTest {
                 else {
                     val ext = extended[name]
                     val want = paragraphs(c.getJSONArray("paragraphs")).let { ext?.invoke(it) ?: it }
-                    if (doc.paragraphs() != want) failures += "$name: other lines"
+                    if (doc.paragraphs().map { it.copy(format = emptyList()) } != want) failures += "$name: other lines"
                     val readOnly = if (ext != null) false else c.getBoolean("readOnly")
                     if ((doc.readOnly != null) != readOnly) failures += "$name: read-only ${doc.readOnly}"
                 }
@@ -192,5 +192,30 @@ class NoteDocTest {
         more[i] = more[i].copy(text = more[i].text + "y")
         val after = RichText.decode(first.edit(more, NoteWriter.REPLICA).encode())
         assertEquals(before[i].spans.filter { it.link != null }, after[i].spans.filter { it.link != null })
+    }
+
+    @Test
+    fun boldItalicAndLinksAreWrittenOnTextAndTakenAwayAgain() {
+        val packed = packedOf("a link")
+        val doc = NoteDoc.parse(packed)
+        val lines = doc.paragraphs().toMutableList()
+        val i = lines.size - 1
+        val line = lines[i]
+        // The first word of the last line bold and italic, its link kept; then a new bold line
+        // with a link of its own.
+        val word = line.text.indexOf(' ').let { if (it < 0) line.text.length else it }
+        lines[i] = line.copy(format = List(line.text.length) { k -> if (k < word) line.fmt(k).copy(bold = true, italic = true) else line.fmt(k) })
+        lines.add(NoteDoc.Paragraph("ny", "body", format = List(2) { NoteDoc.Fmt(bold = true, link = "https://example.com") }))
+        val out = NoteDoc.parse(doc.edit(lines, NoteWriter.REPLICA).encode())
+        assertEquals(lines, out.paragraphs())
+        val rich = RichText.decode(out.encode())
+        assertTrue(rich.last().spans.all { it.bold && it.link == "https://example.com" })
+        assertTrue(rich[i].spans.any { it.bold && it.italic && it.start == 0 && it.end == word })
+        // Taking it all away again leaves the lines as they were.
+        val back = out.paragraphs().toMutableList()
+        back[i] = doc.paragraphs()[i]
+        back.removeAt(back.size - 1)
+        val again = NoteDoc.parse(out.edit(back, NoteWriter.REPLICA).encode())
+        assertEquals(doc.paragraphs(), again.paragraphs())
     }
 }

@@ -450,6 +450,7 @@ private fun NoteDetail(
             }
             Spacer(Modifier.weight(1f))
             if (editor != null) {
+                MarkButtons(editor)
                 FormatMenu(editor)
                 IconButton(onClick = { toggleChecklistAtCursor(editor) }, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Filled.CheckCircle, contentDescription = "Checklista på den här raden", tint = c.accent)
@@ -474,12 +475,7 @@ private fun NoteDetail(
                 when {
                     note.locked -> Text("Den här anteckningen är låst. Öppna den på en Apple-enhet.",
                         style = Type.body, color = c.secondaryLabel)
-                    editor != null -> {
-                        val saved = remember(note.id, note.packed) {
-                            note.packed?.let { p -> runCatching { RichText.decode(p) }.getOrNull() }
-                        }
-                        EditableBody(editor, saved)
-                    }
+                    editor != null -> EditableBody(editor)
                     note.body == null -> Text("Texten i den här anteckningen kunde inte läsas.",
                         style = Type.body, color = c.secondaryLabel)
                     else -> {

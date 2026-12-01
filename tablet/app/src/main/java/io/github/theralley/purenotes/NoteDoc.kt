@@ -43,7 +43,27 @@ class NoteDoc private constructor(
         val checked: Boolean = false,
         val indent: Int = 0,
         val quote: Boolean = false,
-    )
+        /** Each character's format; empty when the whole line is plain. */
+        val format: List<Fmt> = emptyList(),
+    ) {
+        fun fmt(i: Int): Fmt = format.getOrNull(i) ?: Fmt.PLAIN
+    }
+
+    /** A character's format as the editor sees it: bold, italic, underline, strikethrough, link. */
+    data class Fmt(
+        val bold: Boolean = false,
+        val italic: Boolean = false,
+        val underline: Boolean = false,
+        val strike: Boolean = false,
+        val link: String? = null,
+    ) {
+        companion object {
+            val PLAIN = Fmt()
+
+            /** A line's formats, stored as empty when every character is plain. */
+            fun of(list: List<Fmt>): List<Fmt> = if (list.all { it == PLAIN }) emptyList() else list.toList()
+        }
+    }
 
     class ParseError(message: String) : Exception(message)
     class ReadOnly(message: String) : Exception(message)
@@ -111,7 +131,10 @@ class NoteDoc private constructor(
         var at = 0
         val lines = text.split("\n").toMutableList()
         if (text.endsWith("\n")) lines.removeAt(lines.size - 1)
+        val marks = marksAt()
+        val seen = HashMap<Marks?, Fmt>()
         for ((i, line) in lines.withIndex()) {
+            val format = Fmt.of(List(line.length) { k -> seen.getOrPut(marks.getOrNull(at + k)) { fmtOf(marks.getOrNull(at + k)) } })
             val size = line.length + if (i < lines.size - 1 || text.endsWith("\n")) 1 else 0
             val last = at + size - 1
             val style = if (last >= 0 && last < styles.size) styles[last] else null
@@ -119,7 +142,7 @@ class NoteDoc private constructor(
             out.add(
                 Paragraph(
                     line, kind, style != null && kind == "checklist" && style.done,
-                    (style?.indent ?: 0L).toInt(), (style?.quote ?: 0L) != 0L,
+                    (style?.indent ?: 0L).toInt(), (style?.quote ?: 0L) != 0L, format,
                 )
             )
             at += size
@@ -273,6 +296,20 @@ class NoteDoc private constructor(
             repeat(p.length) { k -> newMarks.add(if (p.new) null else oldMarks.getOrNull(p.old + k)) }
         }
         require(newMarks.size == newText.length) { "the text and its format do not line up" }
+        // A character whose format the person changed (or typed with a format) gets its new
+        // format; the font and anything else Notes wrote on it stay.
+        run {
+            val seen = HashMap<Marks?, Fmt>()
+            var q = 0
+            for (p in target) {
+                for (k in p.text.indices) {
+                    val want = p.fmt(k)
+                    val base = newMarks[q + k]
+                    if (seen.getOrPut(base) { fmtOf(base) } != want) newMarks[q + k] = marksFor(base, want)
+                }
+                q += p.text.length + 1
+            }
+        }
         val runs = ArrayList<Run>()
         var pos = 0
         for ((p, s) in target.zip(styles)) {
@@ -296,7 +333,7 @@ class NoteDoc private constructor(
         // 3. Every kept character whose line style changed gets this writer's newer timestamp.
         val newStyles = ArrayList<Style?>()
         for (run in runs) repeat(run.length) { newStyles.add(run.style) }
-        val restamped = restamp(out, styleAt(), newStyles, r to stamp)
+        val restamped = restamp(out, styleAt(), newStyles, oldMarks, newMarks, r to stamp)
         val usedStamp = if (restamped.any { it.ts == (r to stamp) }) 1 else 0
         val mine = clocks[r - 1].second + listOf(0L, 0L)
         clocks[r - 1] = me to mutableListOf(maxOf(nextChar, mine[0]), maxOf(stamp + usedStamp, mine[1]))
@@ -570,6 +607,7 @@ class NoteDoc private constructor(
                 require(p.kind in KINDS) { "a kind of line this app does not write" }
                 require(!p.checked || p.kind == "checklist") { "only a checklist line can be ticked" }
                 require(p.indent in 0..100) { "an indent out of range" }
+                require(p.format.isEmpty() || p.format.size == p.text.length) { "a line's format does not fit its text" }
             }
             for (p in target.drop(1)) require(p.kind != "title" || (p.indent == 0 && !p.quote)) { "a title line has no indent or quote" }
         }
@@ -705,8 +743,11 @@ class NoteDoc private constructor(
             pieces: List<Piece>,
             oldStyles: Array<Style?>,
             newStyles: List<Style?>,
+            oldMarks: List<Marks?>,
+            newMarks: List<Marks?>,
             ts: Pair<Int, Long>,
         ): List<Piece> {
+            fun changed(o: Int, n: Int) = key(oldStyles[o]) != key(newStyles[n]) || oldMarks.getOrNull(o) != newMarks.getOrNull(n)
             val out = ArrayList<Piece>()
             var at = 0
             for (p in pieces) {
@@ -721,9 +762,9 @@ class NoteDoc private constructor(
                 }
                 var k = 0
                 while (k < p.length) {
-                    val changed = key(oldStyles[p.old + k]) != key(newStyles[at + k])
+                    val changed = changed(p.old + k, at + k)
                     var j = k + 1
-                    while (j < p.length && (key(oldStyles[p.old + j]) != key(newStyles[at + j])) == changed) j++
+                    while (j < p.length && changed(p.old + j, at + j) == changed) j++
                     val part = p.copy(clock = p.clock + k, length = j - k, old = p.old + k)
                     out.add(if (changed) part.copy(ts = ts) else part)
                     k = j
@@ -826,6 +867,38 @@ class NoteDoc private constructor(
         // --- protobuf, just enough ---------------------------------------------------------------
 
         private class F(val number: Int, val wire: Int, val int: Long, val bytes: ByteArray?)
+
+        private val FORMAT_FIELDS = setOf(5, 6, 7, 9)
+
+        /** What a run's character format shows: weight 5 (1 bold, 2 italic, 3 both), 6, 7, link 9. */
+        private fun fmtOf(m: Marks?): Fmt {
+            if (m == null) return Fmt.PLAIN
+            val f = fields(m.raw)
+            val weight = f.lastOrNull { it.number == 5 && it.wire == 0 }?.int ?: 0L
+            return Fmt(
+                bold = weight == 1L || weight == 3L,
+                italic = weight == 2L || weight == 3L,
+                underline = (f.lastOrNull { it.number == 6 && it.wire == 0 }?.int ?: 0L) != 0L,
+                strike = (f.lastOrNull { it.number == 7 && it.wire == 0 }?.int ?: 0L) != 0L,
+                link = f.lastOrNull { it.number == 9 && it.wire == 2 }?.bytes?.toString(Charsets.UTF_8),
+            )
+        }
+
+        /** [base] with its weight, underline, strikethrough and link set to [f]; its font stays. */
+        private fun marksFor(base: Marks?, f: Fmt): Marks? {
+            val b = Buf()
+            if (base != null) for (x in fields(base.raw)) if (x.number !in FORMAT_FIELDS) when (x.wire) {
+                0 -> b.int(x.number, x.int)
+                2 -> b.sub(x.number, x.bytes!!)
+            }
+            val weight = (if (f.bold) 1L else 0L) + (if (f.italic) 2L else 0L)
+            if (weight != 0L) b.int(5, weight)
+            if (f.underline) b.int(6, 1)
+            if (f.strike) b.int(7, 1)
+            f.link?.let { b.sub(9, it.toByteArray(Charsets.UTF_8)) }
+            val bytes = b.bytes()
+            return if (bytes.isEmpty()) null else Marks(bytes)
+        }
 
         private fun readVarint(data: ByteArray, start: Int): Pair<Long, Int> {
             var value = 0L

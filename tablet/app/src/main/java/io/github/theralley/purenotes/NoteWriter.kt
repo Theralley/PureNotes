@@ -173,6 +173,9 @@ class NoteEditor(
     var field by mutableStateOf(TextFieldValue(bodyText(start)))
     var status by mutableStateOf<String?>(null)
         private set
+
+    /** The format chosen for the next typed text, with nothing selected; null follows the text. */
+    var typing by mutableStateOf<NoteDoc.Fmt?>(null)
     var failed by mutableStateOf(false)
         private set
     private var job: Job? = null

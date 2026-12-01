@@ -12,7 +12,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
@@ -91,12 +94,12 @@ private fun numbers(lines: List<NoteDoc.Paragraph>): List<Int> {
  * markers, checkboxes, indents, block quotes, and the formatting of text already saved.
  */
 @Composable
-internal fun EditableBody(editor: NoteEditor, saved: List<RichText.Line>?) {
+internal fun EditableBody(editor: NoteEditor) {
     val c = LocalNotesColors.current
     val density = LocalDensity.current
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     var tapY by remember { mutableStateOf<Float?>(null) }
-    val transform = remember(editor.lines, saved, c) { LineStyles(editor.lines, savedSpans(editor.lines, saved), c) }
+    val transform = remember(editor.lines, c) { LineStyles(editor.lines, c) }
     val body = editor.lines.drop(1)
     val numbers = remember(editor.lines) { numbers(body) }
     Box(Modifier.fillMaxWidth()) {
@@ -176,21 +179,9 @@ private fun tappedLineEnd(v: TextFieldValue, old: TextFieldValue, layout: TextLa
     return if (tapped < layout.getLineForOffset(s)) v.copy(selection = TextRange(s - 1)) else v
 }
 
-/** The saved formatting of each line still as it was saved; a line being changed has none yet. */
-private fun savedSpans(lines: List<NoteDoc.Paragraph>, saved: List<RichText.Line>?): List<List<RichText.Span>> {
-    if (saved == null) return lines.map { emptyList() }
-    val byText = HashMap<String, List<RichText.Span>>()
-    for (s in saved) if (s.spans.isNotEmpty()) byText.putIfAbsent(s.text, s.spans)
-    return lines.mapIndexed { i, p ->
-        val same = saved.getOrNull(i)
-        if (same != null && same.text == p.text) same.spans else byText[p.text] ?: emptyList()
-    }
-}
-
 /** The lines' looks, laid over the plain text the person edits. */
 private class LineStyles(
     val lines: List<NoteDoc.Paragraph>,
-    val spans: List<List<RichText.Span>>,
     val c: NotesColors,
 ) : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {
@@ -222,10 +213,15 @@ private class LineStyles(
                     "mono" -> b.addStyle(SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 15.sp, background = c.searchFill), at, end)
                     "checklist" -> if (p.checked) b.addStyle(SpanStyle(color = c.secondaryLabel), at, end)
                 }
-                for (s in spans.getOrNull(i) ?: emptyList()) {
-                    val a = at + s.start
-                    val z = minOf(at + s.end, end)
-                    if (a >= z) continue
+                var k = 0
+                while (k < p.format.size) {
+                    val s = p.format[k]
+                    var e = k + 1
+                    while (e < p.format.size && p.format[e] == s) e++
+                    val a = at + k
+                    val z = minOf(at + e, end)
+                    k = e
+                    if (s == NoteDoc.Fmt.PLAIN || a >= z) continue
                     val deco = listOfNotNull(
                         TextDecoration.Underline.takeIf { s.underline || s.link != null },
                         TextDecoration.LineThrough.takeIf { s.strike },
@@ -328,6 +324,7 @@ internal fun FormatMenu(editor: NoteEditor) {
 internal fun applyEdit(editor: NoteEditor, value: TextFieldValue) {
     val oldText = editor.field.text
     if (value.text == oldText) {
+        if (value.selection != editor.field.selection) editor.typing = null
         editor.field = value
         return
     }
@@ -370,5 +367,187 @@ internal fun applyEdit(editor: NoteEditor, value: TextFieldValue) {
             }
         }
     }
-    editor.change(out, value)
+    editor.change(withFormats(out, newFormats(editor, oldText, value.text)), value)
+}
+
+/** Each character of the body's text with its format; a line break is plain. */
+internal fun bodyFormats(lines: List<NoteDoc.Paragraph>): MutableList<NoteDoc.Fmt> {
+    val out = ArrayList<NoteDoc.Fmt>()
+    for ((i, p) in lines.drop(1).withIndex()) {
+        if (i > 0) out.add(NoteDoc.Fmt.PLAIN)
+        for (k in p.text.indices) out.add(p.fmt(k))
+    }
+    return out
+}
+
+/** [lines] with the body's formats from [formats], one per character of the body's text. */
+internal fun withFormats(lines: List<NoteDoc.Paragraph>, formats: List<NoteDoc.Fmt>?): List<NoteDoc.Paragraph> {
+    if (formats == null || formats.size != NoteEditor.bodyText(lines).length) return lines
+    var q = 0
+    return lines.mapIndexed { i, p ->
+        if (i == 0) p else {
+            val f = NoteDoc.Fmt.of(formats.subList(q, q + p.text.length))
+            q += p.text.length + 1
+            p.copy(format = f)
+        }
+    }
+}
+
+/**
+ * The formats after one change of the text: what stayed keeps its format. Typed text takes the
+ * format chosen for it, else that of the text it replaced, else that of the character before it
+ * (without its link), as in Notes.
+ */
+private fun newFormats(editor: NoteEditor, old: String, new: String): List<NoteDoc.Fmt>? {
+    val before = bodyFormats(editor.lines)
+    if (before.size != old.length) return null
+    var pre = 0
+    while (pre < old.length && pre < new.length && old[pre] == new[pre]) pre++
+    var suf = 0
+    while (suf < old.length - pre && suf < new.length - pre && old[old.length - 1 - suf] == new[new.length - 1 - suf]) suf++
+    val gone = old.length - pre - suf
+    val carry = editor.typing
+        ?: if (gone > 0 && old[pre] != '\n') before[pre]
+        else if (pre > 0 && old[pre - 1] != '\n') before[pre - 1].copy(link = null)
+        else NoteDoc.Fmt.PLAIN
+    val typed = new.substring(pre, new.length - suf)
+    return before.subList(0, pre) + typed.map { if (it == '\n') NoteDoc.Fmt.PLAIN else carry } +
+        before.subList(old.length - suf, old.length)
+}
+
+/** The format at the cursor: what is chosen for typing, else that of the character before it. */
+private fun formatHere(editor: NoteEditor): NoteDoc.Fmt {
+    editor.typing?.let { return it }
+    val at = editor.field.selection.start
+    val text = editor.field.text
+    return if (at > 0 && at <= text.length && text[at - 1] != '\n') bodyFormats(editor.lines)[at - 1].copy(link = null)
+    else NoteDoc.Fmt.PLAIN
+}
+
+/** Whether the selection (or the cursor's typing format) has [has]. */
+private fun selectionHas(editor: NoteEditor, has: (NoteDoc.Fmt) -> Boolean): Boolean {
+    val sel = editor.field.selection
+    if (sel.collapsed) return has(formatHere(editor))
+    val text = editor.field.text
+    val formats = bodyFormats(editor.lines)
+    val chars = (sel.min until minOf(sel.max, text.length)).filter { text[it] != '\n' }
+    return chars.isNotEmpty() && chars.all { has(formats[it]) }
+}
+
+/**
+ * Bold, italic, underline or strikethrough on the selection, or off when all of it has it.
+ * With nothing selected it is chosen for the next typed text.
+ */
+internal fun toggleMark(editor: NoteEditor, has: (NoteDoc.Fmt) -> Boolean, set: (NoteDoc.Fmt, Boolean) -> NoteDoc.Fmt) {
+    val sel = editor.field.selection
+    if (sel.collapsed) {
+        val now = formatHere(editor)
+        editor.typing = set(now, !has(now))
+        return
+    }
+    val text = editor.field.text
+    val formats = bodyFormats(editor.lines)
+    if (formats.size != text.length) return
+    val chars = (sel.min until minOf(sel.max, text.length)).filter { text[it] != '\n' }
+    if (chars.isEmpty()) return
+    val on = !chars.all { has(formats[it]) }
+    for (i in chars) formats[i] = set(formats[i], on)
+    editor.change(withFormats(editor.lines, formats), editor.field)
+}
+
+/** The characters a link is set on: the selection, or the whole link the cursor is in. */
+private fun linkRange(editor: NoteEditor): IntRange? {
+    val sel = editor.field.selection
+    val text = editor.field.text
+    if (!sel.collapsed) return sel.min until minOf(sel.max, text.length)
+    val formats = bodyFormats(editor.lines)
+    val at = sel.start
+    val probe = listOf(at - 1, at).firstOrNull { it in formats.indices && formats[it].link != null } ?: return null
+    val link = formats[probe].link
+    var a = probe
+    var z = probe + 1
+    while (a > 0 && formats[a - 1].link == link && text[a - 1] != '\n') a--
+    while (z < formats.size && formats[z].link == link && text[z] != '\n') z++
+    return a until z
+}
+
+/** The link already on the selection or at the cursor, if any. */
+private fun linkHere(editor: NoteEditor): String? {
+    val r = linkRange(editor) ?: return null
+    val formats = bodyFormats(editor.lines)
+    return r.firstNotNullOfOrNull { formats.getOrNull(it)?.link }
+}
+
+/** Sets [url] as the link on the selection (or the link at the cursor); null takes it away. */
+internal fun setLink(editor: NoteEditor, url: String?) {
+    val r = linkRange(editor) ?: return
+    val text = editor.field.text
+    val formats = bodyFormats(editor.lines)
+    if (formats.size != text.length) return
+    for (i in r) if (text[i] != '\n') formats[i] = formats[i].copy(link = url)
+    editor.change(withFormats(editor.lines, formats), editor.field)
+}
+
+/** "notes.apple.com" becomes "https://notes.apple.com"; a link with a scheme stays as it is. */
+internal fun normalLink(raw: String): String? {
+    val s = raw.trim()
+    if (s.isEmpty() || s.any { it.isWhitespace() }) return null
+    return if (Regex("^[A-Za-z][A-Za-z0-9+.-]*:").containsMatchIn(s)) s else "https://$s"
+}
+
+/** Bold, italic, underline, strikethrough and link, as in the keyboard bar of Notes. */
+@Composable
+internal fun MarkButtons(editor: NoteEditor) {
+    val c = LocalNotesColors.current
+    @Composable
+    fun mark(label: String, name: String, style: androidx.compose.ui.text.TextStyle, has: (NoteDoc.Fmt) -> Boolean, set: (NoteDoc.Fmt, Boolean) -> NoteDoc.Fmt) {
+        val on = selectionHas(editor, has)
+        TextButton(
+            onClick = { toggleMark(editor, has, set) },
+            modifier = Modifier.semantics { contentDescription = name + if (on) " (på)" else "" },
+        ) { Text(label, style = style, color = if (on) c.accent else c.secondaryLabel) }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        mark("F", "Fetstil", Type.headline.copy(fontWeight = FontWeight.Bold), { it.bold }) { f, on -> f.copy(bold = on) }
+        mark("K", "Kursiv", Type.headline.copy(fontStyle = FontStyle.Italic, fontWeight = FontWeight.Normal), { it.italic }) { f, on -> f.copy(italic = on) }
+        mark("U", "Understruken", Type.headline.copy(textDecoration = TextDecoration.Underline, fontWeight = FontWeight.Normal), { it.underline }) { f, on -> f.copy(underline = on) }
+        mark("S", "Genomstruken", Type.headline.copy(textDecoration = TextDecoration.LineThrough, fontWeight = FontWeight.Normal), { it.strike }) { f, on -> f.copy(strike = on) }
+        LinkButton(editor)
+    }
+}
+
+@Composable
+private fun LinkButton(editor: NoteEditor) {
+    val c = LocalNotesColors.current
+    var open by remember { mutableStateOf(false) }
+    var url by remember { mutableStateOf("") }
+    val existing = linkHere(editor)
+    val usable = !editor.field.selection.collapsed || existing != null
+    TextButton(
+        onClick = { url = existing ?: ""; open = true },
+        enabled = usable,
+        modifier = Modifier.semantics { contentDescription = if (existing != null) "Ändra länk" else "Lägg till länk" },
+    ) { Text("Länk", style = Type.headline, color = if (!usable) c.separator else if (existing != null) c.accent else c.secondaryLabel) }
+    if (open) {
+        val ok = normalLink(url)
+        AlertDialog(
+            onDismissRequest = { open = false },
+            title = { Text(if (existing != null) "Ändra länk" else "Lägg till länk") },
+            text = {
+                OutlinedTextField(
+                    value = url, onValueChange = { url = it }, singleLine = true,
+                    placeholder = { Text("https://") },
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { setLink(editor, ok); open = false }, enabled = ok != null) { Text("Klar") }
+            },
+            dismissButton = {
+                Row {
+                    if (existing != null) TextButton(onClick = { setLink(editor, null); open = false }) { Text("Ta bort länk") }
+                    TextButton(onClick = { open = false }) { Text("Avbryt") }
+                }
+            },
+        )
+    }
 }
