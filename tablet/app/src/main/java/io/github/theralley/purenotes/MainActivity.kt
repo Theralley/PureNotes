@@ -121,6 +121,8 @@ private const val MAX_PAGES = 60
 @Composable
 private fun App(state: AppState, session: IcloudSession) {
     val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val attachments = androidx.compose.runtime.remember { AttachmentStore(session, File(context.filesDir, "attachments")) }
     val c = LocalNotesColors.current
     LaunchedEffect(state.requestSync) {
         if (state.requestSync) {
@@ -168,12 +170,14 @@ private fun App(state: AppState, session: IcloudSession) {
                 onSignIn = { state.showLogin = true },
                 onSignOut = {
                     session.signOut()
+                    attachments.clear()
                     state.notes = emptyList()
                     state.cacheFile.delete()
                     state.selectedId = null
                     state.syncedThisLaunch = false
                     state.message = "Utloggad. Anteckningarna är borttagna från plattan."
                 },
+                loadAttachments = { list -> attachments.load(list) },
                 editorFor = { note, lines ->
                     NoteEditor(
                         note.id, lines, scope,

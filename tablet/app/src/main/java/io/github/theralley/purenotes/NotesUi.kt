@@ -137,7 +137,7 @@ private val Dark = NotesColors(
 
 val LocalNotesColors = staticCompositionLocalOf { Light }
 
-private object Type {
+internal object Type {
     val largeTitle = TextStyle(fontSize = 34.sp, lineHeight = 41.sp, fontWeight = FontWeight.Bold)
     val title2 = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
     val noteTitle = TextStyle(fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold)
@@ -171,6 +171,7 @@ fun NotesScreen(
     onSignIn: () -> Unit,
     onSignOut: () -> Unit,
     editorFor: (Note, List<NoteDoc.Paragraph>) -> NoteEditor,
+    loadAttachments: suspend (Collection<RichText.Attachment>) -> Map<String, AttView>,
 ) {
     val c = LocalNotesColors.current
     val selected = state.notes.firstOrNull { it.id == state.selectedId }
@@ -185,14 +186,14 @@ fun NotesScreen(
                     Modifier.width(listWidth).fillMaxHeight())
                 Box(Modifier.width(1.dp).fillMaxHeight().background(c.separator))
                 Box(Modifier.weight(1f).fillMaxHeight().background(c.card)) {
-                    if (selected != null) NoteDetail(selected, showBack = false, state.signedIn, editorFor) { state.selectedId = null }
+                    if (selected != null) NoteDetail(selected, showBack = false, state.signedIn, editorFor, loadAttachments) { state.selectedId = null }
                     else EmptyDetail(state)
                 }
             }
         } else if (selected != null) {
             BackHandler { state.selectedId = null }
             Box(Modifier.fillMaxSize().background(c.card)) {
-                NoteDetail(selected, showBack = true, state.signedIn, editorFor) { state.selectedId = null }
+                NoteDetail(selected, showBack = true, state.signedIn, editorFor, loadAttachments) { state.selectedId = null }
             }
         } else {
             NoteList(state, onRefresh, onSignIn, onSignOut, Modifier.fillMaxSize())
@@ -422,6 +423,7 @@ private fun NoteDetail(
     showBack: Boolean,
     signedIn: Boolean,
     editorFor: (Note, List<NoteDoc.Paragraph>) -> NoteEditor,
+    loadAttachments: suspend (Collection<RichText.Attachment>) -> Map<String, AttView>,
     onBack: () -> Unit,
 ) {
     val c = LocalNotesColors.current
@@ -478,14 +480,19 @@ private fun NoteDetail(
                         val why = when {
                             !signedIn -> "Logga in på iCloud för att ändra anteckningen."
                             doc?.readOnly != null || doc == null ->
-                                "Den här anteckningen kan bara läsas här: den har formatering som appen inte skriver ännu (rubriker, listor, länkar eller bilagor)."
+                                "Visas som i Notes. Ändra den på en Apple-enhet: den har innehåll som appen inte kan skriva (tabeller, bilder eller teckenformat)."
                             else -> null
                         }
                         if (why != null) {
-                            Text(why, Modifier.padding(bottom = 10.dp), style = Type.footnote, color = c.secondaryLabel)
+                            Text(why, Modifier.padding(bottom = 12.dp), style = Type.footnote, color = c.secondaryLabel)
                         }
-                        SelectionContainer {
-                            if (note.lines != null) StyledLines(note.lines) else Text(note.body, style = Type.body, color = c.label)
+                        val rich = remember(note.id, note.packed) {
+                            note.packed?.let { p -> runCatching { RichText.decode(p).drop(1).dropLastWhile { it.text.isBlank() } }.getOrNull() }
+                        }
+                        when {
+                            rich != null -> RichBody(rich, loadAttachments)
+                            note.lines != null -> SelectionContainer { StyledLines(note.lines) }
+                            else -> SelectionContainer { Text(note.body, style = Type.body, color = c.label) }
                         }
                     }
                 }
@@ -674,7 +681,7 @@ private fun StyledLines(lines: List<NoteText.Line>) {
 }
 
 @Composable
-private fun CheckCircle(checked: Boolean) {
+internal fun CheckCircle(checked: Boolean) {
     val c = LocalNotesColors.current
     Box(
         Modifier.padding(top = 1.dp).size(22.dp).clip(androidx.compose.foundation.shape.CircleShape)
