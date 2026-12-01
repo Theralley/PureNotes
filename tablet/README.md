@@ -11,6 +11,8 @@ No export, no backup to copy over, no file permissions. Just sign in to iCloud a
 |---|---|
 | ✅ **Checklists** | Round checkboxes, just like Notes. Tap to tick, tap again to untick. |
 | ✍️ **Editing** | Type, press Enter, add items. It saves itself a moment after you stop. |
+| 🎨 **Looks like Notes** | Headings, bulleted, dashed and numbered lists, block quotes, monospaced text, **bold**, *italic*, underline, ~~strikethrough~~ and tappable links. |
+| 📎 **Attachments** | Tables, photos, drawings and scanned documents (every page) show up in the note. Tap a picture to see it full screen. #Tags too. |
 | 🔎 **Search** | Searches titles and text, across every note. |
 | 🗂️ **Split view** | List on the left, note on the right, even in portrait. |
 | 🌙 **Dark mode** | Follows the system. Notes gold in both, with readable contrast. |
@@ -53,9 +55,11 @@ So the app is careful:
 ## What it doesn't do (yet)
 
 - 🔒 Locked notes are listed but stay closed.
-- 🖼️ Pictures, drawings and attachments are not shown, only the text.
-- 📐 Notes with headings, bulleted or numbered lists, links, tables or attachments can be read but
-  not changed.
+- 🎙️ Voice recordings show up by name only: iCloud on the web doesn't hand out the sound.
+- 📐 Notes with formatting the editor can't write yet (headings, bulleted or numbered lists,
+  links, bold and friends, tables, attachments) look right but can only be read. The note says
+  what it is that keeps it read-only. Plain notes and checklists can be edited.
+- 📊 Tables are shown, not edited.
 - 🆕 The title line can't be changed, and there is no "new note" button yet.
 - 🛡️ With Advanced Data Protection on, iCloud web access must be enabled, or icloud.com (and so
   this app) cannot read your notes.
