@@ -155,10 +155,11 @@ fun NotesScreen(state: AppState, onRefresh: () -> Unit, onSignIn: () -> Unit, on
         // HIG split-views.md › Tablet: a two-pane split view, like Mail. Portrait on this tablet
         // is 753 dp, so the split starts at 700 dp.
         val wide = maxWidth >= 700.dp
+        val listWidth = if (maxWidth >= 1000.dp) 380.dp else 320.dp
         if (wide) {
             Row(Modifier.fillMaxSize()) {
                 NoteList(state, onRefresh, onSignIn, onSignOut,
-                    Modifier.width(if (maxWidth >= 1000.dp) 380.dp else 320.dp).fillMaxHeight())
+                    Modifier.width(listWidth).fillMaxHeight())
                 Box(Modifier.width(1.dp).fillMaxHeight().background(c.separator))
                 Box(Modifier.weight(1f).fillMaxHeight().background(c.card)) {
                     if (selected != null) NoteDetail(selected, showBack = false) { state.selectedId = null }
