@@ -2,9 +2,15 @@ package io.github.theralley.purenotes
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.net.Uri
+import android.util.Log
+import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.webkit.WebViewCompat
@@ -67,9 +73,37 @@ class IcloudSession(context: Context, private val onAccount: (Account?) -> Unit)
             // Apple's sign-in runs in an idmsa.apple.com iframe inside icloud.com.
             setAcceptThirdPartyCookies(webView, true)
         }
+        val debuggable = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+        if (debuggable) WebView.setWebContentsDebuggingEnabled(true)
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
                 !isAppleHost(request.url)
+
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                if (debuggable && request.isForMainFrame) {
+                    Log.w(TAG, "load failed ${request.url.host}: ${error.errorCode} ${error.description}")
+                }
+            }
+
+            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                if (debuggable && request.isForMainFrame) {
+                    Log.w(TAG, "http ${response.statusCode} from ${request.url.host}${request.url.path}")
+                }
+            }
+
+            override fun onPageFinished(view: WebView, url: String) {
+                if (debuggable) Log.d(TAG, "page finished ${Uri.parse(url).host}${Uri.parse(url).path}")
+            }
+        }
+        if (debuggable) {
+            webView.webChromeClient = object : WebChromeClient() {
+                override fun onConsoleMessage(message: ConsoleMessage): Boolean {
+                    if (message.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                        Log.d(TAG, "console: ${message.message().take(300)}")
+                    }
+                    return true
+                }
+            }
         }
         // Only the icloud.com main frame may talk to the app, and only through this listener.
         WebViewCompat.addWebMessageListener(webView, BRIDGE, setOf(ORIGIN)) { _, message, _, isMainFrame, _ ->
@@ -155,6 +189,7 @@ class IcloudSession(context: Context, private val onAccount: (Account?) -> Unit)
 
     companion object {
         const val ORIGIN = "https://www.icloud.com"
+        private const val TAG = "PureNotesWeb"
         private const val BRIDGE = "PureNotesBridge"
         private val CLIENT_PARAMS = listOf("clientBuildNumber", "clientMasteringNumber", "clientId")
         private val CK_HOST = Regex("^https://p\\d{1,3}-ckdatabasews\\.icloud\\.com$")
