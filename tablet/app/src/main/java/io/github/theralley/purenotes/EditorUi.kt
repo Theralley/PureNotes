@@ -174,10 +174,10 @@ private class LineStyles(
             if (i == 0) continue
             val end = at + p.text.length
             if (end > text.length) break
-            val paragraphEnd = minOf(end + 1, text.length)
             val inset = inset(p)
-            if (inset > 0 && paragraphEnd > at) {
-                b.addStyle(ParagraphStyle(textIndent = TextIndent(firstLine = inset.sp, restLine = inset.sp)), at, paragraphEnd)
+            // The style ends before the line break: one that covers it adds an empty line.
+            if (inset > 0 && end > at) {
+                b.addStyle(ParagraphStyle(textIndent = TextIndent(firstLine = inset.sp, restLine = inset.sp)), at, end)
             }
             if (end > at) {
                 when (p.kind) {
