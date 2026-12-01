@@ -168,16 +168,22 @@ private class LineStyles(
     val c: NotesColors,
 ) : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {
-        val b = AnnotatedString.Builder(text)
+        // Every line is a paragraph of its own. Compose already starts a new line at each
+        // paragraph, so the line breaks are shown as zero-width spaces: a real one inside a
+        // paragraph would add an empty line. Same length, so offsets map one to one.
+        val b = AnnotatedString.Builder(AnnotatedString(text.text.replace('\n', '\u200B'), text.spanStyles))
         var at = 0
         for ((i, p) in lines.withIndex()) {
             if (i == 0) continue
             val end = at + p.text.length
             if (end > text.length) break
             val inset = inset(p)
-            // The style ends before the line break: one that covers it adds an empty line.
-            if (inset > 0 && end > at) {
-                b.addStyle(ParagraphStyle(textIndent = TextIndent(firstLine = inset.sp, restLine = inset.sp)), at, end)
+            val paragraphEnd = minOf(end + 1, text.length)
+            if (paragraphEnd > at) {
+                b.addStyle(
+                    if (inset > 0) ParagraphStyle(textIndent = TextIndent(firstLine = inset.sp, restLine = inset.sp)) else ParagraphStyle(),
+                    at, paragraphEnd,
+                )
             }
             if (end > at) {
                 when (p.kind) {
