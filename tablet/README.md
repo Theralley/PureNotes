@@ -11,6 +11,7 @@ No export, no backup to copy over, no file permissions. Just sign in to iCloud a
 |---|---|
 | ✅ **Checklists** | Round checkboxes, just like Notes. Tap to tick, tap again to untick. |
 | ✍️ **Editing** | Type, press Enter, add items. It saves itself a moment after you stop. |
+| 🔠 **Aa** | Make a line a heading, subheading, monospaced, or a bulleted, dashed, numbered or check list. Indent it, or make it a quote. Bold, links and the rest stay on the text they were on. |
 | 🎨 **Looks like Notes** | Headings, bulleted, dashed and numbered lists, block quotes, monospaced text, **bold**, *italic*, underline, ~~strikethrough~~ and tappable links. |
 | 📎 **Attachments** | Tables, photos, drawings and scanned documents (every page) show up in the note. Tap a picture to see it full screen. #Tags too. |
 | 🔎 **Search** | Searches titles and text, across every note. |
@@ -51,15 +52,16 @@ So the app is careful:
 - **One shot.** The change goes out once, tagged with the version it was based on, so iCloud
   itself refuses it if the note moved underneath.
 - **Its own name.** The tablet signs its edits with its own writer id.
+- **Formatting stays put.** Each character you didn't touch keeps its bold, link or font; text you
+  type is plain. A heading or list round-tripped through the tablet reads back on a Mac exactly
+  as it was.
 
 ## What it doesn't do (yet)
 
 - 🔒 Locked notes are listed but stay closed.
 - 🎙️ Voice recordings show up by name only: iCloud on the web doesn't hand out the sound.
-- 📐 Notes with formatting the editor can't write yet (headings, bulleted or numbered lists,
-  links, bold and friends, tables, attachments) look right but can only be read. The note says
-  what it is that keeps it read-only. Plain notes and checklists can be edited.
-- 📊 Tables are shown, not edited.
+- 📎 Notes with attachments (tables, pictures, scans, drawings, tags) look right but can only be
+  read. The note says why.
 - 🆕 The title line can't be changed, and there is no "new note" button yet.
 - 🛡️ With Advanced Data Protection on, iCloud web access must be enabled, or icloud.com (and so
   this app) cannot read your notes.

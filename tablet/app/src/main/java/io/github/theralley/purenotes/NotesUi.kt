@@ -621,14 +621,6 @@ private fun readOnlyReason(lines: List<RichText.Line>): String {
                 else -> "bilagor"
             }
         )
-        when (l.kind) {
-            NoteText.HEADING, NoteText.SUBHEADING -> what.add("rubriker")
-            NoteText.BULLETED, NoteText.DASHED, NoteText.NUMBERED -> what.add("listor")
-            NoteText.MONO -> what.add("kodstycken")
-        }
-        if (l.quote) what.add("citat")
-        if (l.spans.any { it.link != null }) what.add("länkar")
-        if (l.spans.any { it.bold || it.italic || it.underline || it.strike }) what.add("teckenformat")
     }
     if (what.isEmpty()) return "formatering som appen inte kan skriva"
     val list = what.toList()
