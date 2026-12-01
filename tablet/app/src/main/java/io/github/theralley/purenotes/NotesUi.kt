@@ -396,8 +396,8 @@ private fun NoteRow(note: Note, selected: Boolean, onClick: () -> Unit) {
 
 private fun previewOf(note: Note): String = when {
     note.locked -> "Låst"
-    else -> note.snippet.ifBlank {
-        note.body?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim() ?: "Ingen ytterligare text"
+    else -> note.snippet.replace("\ufffc", "").ifBlank {
+        note.body?.lineSequence()?.map { it.replace("\ufffc", "").trim() }?.firstOrNull { it.isNotEmpty() } ?: "Ingen ytterligare text"
     }
 }
 

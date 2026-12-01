@@ -144,6 +144,13 @@ class AttachmentStore(private val session: IcloudSession, private val dir: File)
                 meta.put("kind", "image")
                 AttView.Images(image(a.id), title)
             }
+            uti.contains("audio") && assetUrl(mediaAsset(r)) == null -> {
+                // iCloud on the web keeps only the recording's name, not the sound.
+                val name = title ?: "Ljudinspelning"
+                val sub = "Ljud. Spela upp det på en Apple-enhet."
+                meta.put("kind", "card").put("title", name).put("subtitle", sub)
+                AttView.Card(name, sub)
+            }
             uti.contains("audio") -> {
                 val url = assetUrl(mediaAsset(r)) ?: throw IllegalStateException("no audio")
                 download(url, file(a.id, "m4a"))
