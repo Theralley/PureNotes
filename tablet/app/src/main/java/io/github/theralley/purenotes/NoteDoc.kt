@@ -157,7 +157,7 @@ class NoteDoc private constructor(
         checkTarget(target)
         require(target.sumOf { it.text.length + 1 } <= MAX_UNITS) { "the changed note would be too long" }
         val old = paragraphs()
-        require(old.isNotEmpty() && old[0].kind == "title" && target[0] == old[0].copy(checked = false)) {
+        require(old.isNotEmpty() && target[0] == old[0].copy(checked = false)) {
             "the title line must stay exactly as it is"
         }
         val newText = target.joinToString("") { it.text + "\n" }
@@ -230,9 +230,16 @@ class NoteDoc private constructor(
         // 2. Styles: one run per line, title lines merged. A line still there keeps its checklist
         //    id and what a device set in field 3.
         val was = lineStyles()
-        val styles = ArrayList<Style>()
-        for ((p, i) in target.zip(matchLines(old, target))) {
+        val styles = ArrayList<Style?>()
+        for ((k, pair) in target.zip(matchLines(old, target)).withIndex()) {
+            val (p, i) = pair
             val before = if (i != null) was[i] else null
+            if (k == 0 && p.kind != "title") {
+                // A first line styled as something else than a title (a heading, plain text):
+                // the SDK never writes one, and this app leaves its style exactly as it is.
+                styles.add(was[0])
+                continue
+            }
             val way = before?.direction
             val align = before?.align
             val uid = if (before != null && before.kind == CHECK) before.checklist else null
@@ -273,7 +280,7 @@ class NoteDoc private constructor(
                 while (b < end && newMarks[b] == newMarks[a]) b++
                 val m = newMarks[a]
                 val last = runs.lastOrNull()
-                if (last != null && a == pos && s.kind == TITLE && last.style == s && last.marks == m) {
+                if (last != null && a == pos && s?.kind == TITLE && last.style == s && last.marks == m) {
                     runs[runs.size - 1] = last.copy(length = last.length + (b - a))
                 } else {
                     runs.add(Run(b - a, s, m))
