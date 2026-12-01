@@ -1,6 +1,6 @@
 """Test vectors for the Kotlin port of ICLOUD-SDK's notes_doc: synthetic notes only."""
-import base64, gzip, importlib.util, json, random, sys, types, zlib
-SDK = "/Users/rasham/Documents/github/hamrenholding/ICLOUD-SDK"
+import base64, gzip, os, importlib.util, json, random, sys, types, zlib
+SDK = os.environ["ICLOUD_SDK"]  # a checkout of the private ICLOUD-SDK
 pkg = types.ModuleType("icloud"); pkg.__path__ = [SDK + "/src/icloud"]; sys.modules["icloud"] = pkg
 exc = types.ModuleType("icloud.exceptions")
 class ParseError(Exception): pass
