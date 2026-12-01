@@ -172,7 +172,16 @@ private fun App(state: AppState, session: IcloudSession) {
                     TextButton(onClick = { state.showLogin = false }) { Text("Stäng") }
                 }
             }
-            AndroidView(factory = { session.webView }, modifier = Modifier.fillMaxSize())
+            // MATCH_PARENT matters: with Compose's default WRAP_CONTENT the WebView resolves CSS
+            // percentage heights to zero, and icloud.com (html/body height 100%) renders blank.
+            AndroidView(factory = {
+                session.webView.apply {
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                    )
+                }
+            }, modifier = Modifier.fillMaxSize())
         }
         if (!state.showLogin) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
