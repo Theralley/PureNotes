@@ -92,7 +92,7 @@ import java.util.Locale
 
 /*
  * The look follows Apple Notes on iPad, using the iOS/iPadOS system colours and text styles
- * (HIG color.md › grouped background colours, typography.md › Dynamic Type sizes). Type is the
+ * (Human Interface Guidelines: grouped background colours, Dynamic Type sizes). Type is the
  * platform's own system face: Apple's SF fonts are not ours to ship.
  *
  * Contrast (WCAG): accent #946000 on white 5.3:1, on grouped #F2F2F7 4.8:1; dark accent #FFD60A on
@@ -175,7 +175,7 @@ fun NotesScreen(
     val c = LocalNotesColors.current
     val selected = state.notes.firstOrNull { it.id == state.selectedId }
     BoxWithConstraints(Modifier.fillMaxSize().background(c.groupedBackground).safeDrawingPadding()) {
-        // HIG split-views.md › Tablet: a two-pane split view, like Mail. Portrait on this tablet
+        // A two-pane split view, like Mail. Portrait on this tablet
         // is 753 dp, so the split starts at 700 dp.
         val wide = maxWidth >= 700.dp
         val listWidth = if (maxWidth >= 1000.dp) 380.dp else 320.dp
@@ -223,7 +223,7 @@ private fun NoteList(
     var confirmSignOut by remember { mutableStateOf(false) }
 
     Column(modifier) {
-        // Toolbar: actions on the current view, monochrome in the accent (HIG toolbars.md).
+        // Toolbar: actions on the current view, monochrome in the accent.
         Row(
             Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -276,7 +276,7 @@ private fun NoteList(
                             modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 8.dp)
                                 .semantics { heading() })
                     }
-                    // Inset grouped section: one rounded card per group (HIG lists-and-tables.md).
+                    // Inset grouped section: one rounded card per group.
                     item(key = "g-$group") {
                         Column(
                             Modifier.padding(horizontal = 16.dp).fillMaxWidth()
@@ -297,7 +297,7 @@ private fun NoteList(
     }
 
     if (confirmSignOut) {
-        // A destructive, irreversible action gets a warning and a Cancel (HIG alerts.md).
+        // A destructive, irreversible action gets a warning and a Cancel.
         AlertDialog(
             onDismissRequest = { confirmSignOut = false },
             title = { Text("Logga ut från iCloud?") },

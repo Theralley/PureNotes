@@ -14,7 +14,7 @@ import java.util.zip.Inflater
 /**
  * A note's text with its edit history, read and changed the way iCloud's web app does.
  *
- * A port of `notes_doc.py` in the private ICLOUD-SDK (the code that has written Rasmus's notes
+ * A port of `notes_doc.py` in the private ICLOUD-SDK (the code that has written real notes
  * since 2026-11-23), kept line for line so the two agree byte for byte: the unit tests replay
  * vectors the Python code produced. Every rule there is here for a reason a device taught it
  * (a Mac that duplicated a note, a tick that did not stick), so change both or neither.
