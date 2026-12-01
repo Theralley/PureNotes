@@ -267,10 +267,10 @@ class AttachmentStore(private val session: IcloudSession, private val dir: File)
                 "inline" -> AttView.Inline(m.optString("text"))
                 "table" -> {
                     val rows = m.getJSONArray("rows")
-                    AttView.Table((0 until rows.length()).map { i ->
+                    AttView.Table(TableData.trim((0 until rows.length()).map { i ->
                         val row = rows.getJSONArray(i)
                         (0 until row.length()).map { row.getString(it) }
-                    })
+                    }))
                 }
                 "pdf" -> AttView.Images(pdfPages(id), title)
                 "image" -> AttView.Images(image(id), title)

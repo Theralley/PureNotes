@@ -487,7 +487,7 @@ private fun NoteDetail(
                             Text(why, Modifier.padding(bottom = 12.dp), style = Type.footnote, color = c.secondaryLabel)
                         }
                         val rich = remember(note.id, note.packed) {
-                            note.packed?.let { p -> runCatching { RichText.decode(p).drop(1).dropLastWhile { it.text.isBlank() } }.getOrNull() }
+                            note.packed?.let { p -> runCatching { RichText.body(RichText.decode(p)) }.getOrNull() }
                         }
                         when {
                             rich != null -> RichBody(rich, loadAttachments)

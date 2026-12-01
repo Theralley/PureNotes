@@ -41,6 +41,20 @@ object RichText {
         val attachments: Map<Int, Attachment> = emptyMap(),
     )
 
+    /**
+     * The lines under the title. The title is the first line; attachments placed on it (a note
+     * that is only a scan) stay, as a line of their own.
+     */
+    fun body(lines: List<Line>): List<Line> {
+        val first = lines.firstOrNull() ?: return emptyList()
+        val rest = lines.drop(1).dropLastWhile { it.text.isBlank() }
+        if (first.attachments.isEmpty()) return rest
+        val atts = first.attachments.entries.sortedBy { it.key }
+        val kept = Line(OBJECT.toString().repeat(atts.size), NoteText.BODY,
+            attachments = atts.mapIndexed { i, e -> i to e.value }.toMap())
+        return listOf(kept) + rest
+    }
+
     const val OBJECT = '￼'
 
     private class Attr(
@@ -199,8 +213,13 @@ object TableData {
             }
         }
         // Rows and columns with nothing in them at the end are left over from editing.
+        return trim(grid)
+    }
+
+    fun trim(grid: List<List<String>>): List<List<String>> {
         val rowsUsed = grid.indexOfLast { r -> r.any { it.isNotBlank() } } + 1
-        val colsUsed = (0 until cols.second).lastOrNull { c -> grid.any { it[c].isNotBlank() } }?.plus(1) ?: 0
+        val width = grid.maxOfOrNull { it.size } ?: 0
+        val colsUsed = (0 until width).lastOrNull { c -> grid.any { it.getOrElse(c) { "" }.isNotBlank() } }?.plus(1) ?: 0
         return grid.take(rowsUsed).map { it.take(colsUsed) }
     }
 }
