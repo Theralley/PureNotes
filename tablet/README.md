@@ -18,9 +18,25 @@ the page's build numbers. It does not read cookies or tokens.
 
 **Logga ut och rensa plattan** removes the session cookies and the local copy.
 
+## Editing
+
+Tap a checkbox to tick it, type in a note, press Enter for a new line (an empty checklist item
+plus Enter ends the list), and use the checklist button to turn a line into a checklist item or
+back. Changes are saved to iCloud a moment after you stop typing.
+
+A save reads the note from iCloud first. If the note changed elsewhere since it was opened,
+nothing is sent, the latest version is shown, and you redo the change. Otherwise one
+`records/modify` goes out with the record's change tag, so iCloud refuses it if the note changed
+in between. The text is edited with `NoteDoc`, a line-for-line port of the edit code in the
+private ICLOUD-SDK: the edit history (a CRDT) is kept as Notes merges it, under this app's own
+writer id. The unit tests replay vectors that the Python code made and compare the result byte
+for byte (`app/src/test/resources/notedoc-vectors-gen.py`).
+
 ## Limits
 
-- Read only for now.
+- The title line cannot be changed, and new notes cannot be made yet.
+- Notes with headings, bulleted or numbered lists, links, indents, tables or attachments are
+  shown but not changed.
 - Locked (password-protected) notes are listed but cannot be opened.
 - Attachments and drawings are not shown. Only the text is.
 - Advanced Data Protection must be off, or iCloud web access must be enabled. Otherwise
