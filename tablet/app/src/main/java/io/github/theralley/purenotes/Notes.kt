@@ -16,6 +16,10 @@ data class Note(
     val folderId: String?,
     /** The lines after the title, with their paragraph styles (checklists, lists, headings). */
     val lines: List<NoteText.Line>? = null,
+    /** The note's `TextDataEncrypted` as read, which an edit starts from. */
+    val packed: String? = null,
+    /** CloudKit's version of the record when it was read. */
+    val changeTag: String? = null,
 )
 
 object Notes {
@@ -80,6 +84,8 @@ object Notes {
             locked = locked,
             folderId = folder,
             lines = lines,
+            packed = if (locked) null else packed,
+            changeTag = record.optString("recordChangeTag").ifEmpty { null },
         )
     }
 
@@ -99,6 +105,8 @@ object Notes {
                 put("id", n.id); put("title", n.title); put("body", n.body ?: JSONObject.NULL)
                 put("snippet", n.snippet); put("modified", n.modified); put("locked", n.locked)
                 put("folderId", n.folderId ?: JSONObject.NULL)
+                n.packed?.let { put("packed", it) }
+                n.changeTag?.let { put("changeTag", it) }
                 n.lines?.let { ls ->
                     put("lines", JSONArray().apply {
                         for (l in ls) put(JSONArray().put(l.text).put(l.kind).put(l.checked).put(l.indent))
@@ -131,6 +139,8 @@ object Notes {
                             NoteText.Line(l.getString(0), l.getInt(1), l.getBoolean(2), l.optInt(3))
                         }
                     },
+                    packed = o.optString("packed").ifEmpty { null },
+                    changeTag = o.optString("changeTag").ifEmpty { null },
                 )
             }
         } catch (e: Exception) {

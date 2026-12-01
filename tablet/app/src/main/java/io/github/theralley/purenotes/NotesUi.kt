@@ -2,6 +2,21 @@ package io.github.theralley.purenotes
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.ParagraphStyle
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -150,7 +165,13 @@ fun NotesTheme(content: @Composable () -> Unit) {
 }
 
 @Composable
-fun NotesScreen(state: AppState, onRefresh: () -> Unit, onSignIn: () -> Unit, onSignOut: () -> Unit) {
+fun NotesScreen(
+    state: AppState,
+    onRefresh: () -> Unit,
+    onSignIn: () -> Unit,
+    onSignOut: () -> Unit,
+    editorFor: (Note, List<NoteDoc.Paragraph>) -> NoteEditor,
+) {
     val c = LocalNotesColors.current
     val selected = state.notes.firstOrNull { it.id == state.selectedId }
     BoxWithConstraints(Modifier.fillMaxSize().background(c.groupedBackground).safeDrawingPadding()) {
@@ -164,14 +185,14 @@ fun NotesScreen(state: AppState, onRefresh: () -> Unit, onSignIn: () -> Unit, on
                     Modifier.width(listWidth).fillMaxHeight())
                 Box(Modifier.width(1.dp).fillMaxHeight().background(c.separator))
                 Box(Modifier.weight(1f).fillMaxHeight().background(c.card)) {
-                    if (selected != null) NoteDetail(selected, showBack = false) { state.selectedId = null }
+                    if (selected != null) NoteDetail(selected, showBack = false, state.signedIn, editorFor) { state.selectedId = null }
                     else EmptyDetail(state)
                 }
             }
         } else if (selected != null) {
             BackHandler { state.selectedId = null }
             Box(Modifier.fillMaxSize().background(c.card)) {
-                NoteDetail(selected, showBack = true) { state.selectedId = null }
+                NoteDetail(selected, showBack = true, state.signedIn, editorFor) { state.selectedId = null }
             }
         } else {
             NoteList(state, onRefresh, onSignIn, onSignOut, Modifier.fillMaxSize())
@@ -396,19 +417,41 @@ private fun StatusBar(state: AppState) {
 private fun countLabel(n: Int) = if (n == 1) "1 anteckning" else "$n anteckningar"
 
 @Composable
-private fun NoteDetail(note: Note, showBack: Boolean, onBack: () -> Unit) {
+private fun NoteDetail(
+    note: Note,
+    showBack: Boolean,
+    signedIn: Boolean,
+    editorFor: (Note, List<NoteDoc.Paragraph>) -> NoteEditor,
+    onBack: () -> Unit,
+) {
     val c = LocalNotesColors.current
+    // The note as ICLOUD-SDK reads it. Only a note it may change gets an editor.
+    val doc = remember(note.id, note.packed) {
+        note.packed?.let { p -> runCatching { NoteDoc.parse(p) }.getOrNull() }
+    }
+    val editable = signedIn && !note.locked && doc != null && doc.readOnly == null
+    val editor = if (editable && doc != null) remember(note.id) { editorFor(note, doc.paragraphs()) } else null
+    if (editor != null && doc != null) {
+        LaunchedEffect(note.packed) { editor.reload(doc.paragraphs()) }
+        DisposableEffect(note.id) { onDispose { editor.flush() } }
+    }
     Column(Modifier.fillMaxSize()) {
-        if (showBack) {
-            Row(
-                Modifier.fillMaxWidth().height(52.dp).clickable(onClick = onBack).padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Filled.KeyboardArrowLeft, contentDescription = null, tint = c.accent, modifier = Modifier.size(32.dp))
-                Text("Anteckningar", style = Type.body, color = c.accent)
+        Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (showBack) {
+                Row(
+                    Modifier.heightIn(min = 44.dp).clickable(onClick = onBack).padding(end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Filled.KeyboardArrowLeft, contentDescription = null, tint = c.accent, modifier = Modifier.size(32.dp))
+                    Text("Anteckningar", style = Type.body, color = c.accent)
+                }
             }
-        } else {
-            Spacer(Modifier.height(52.dp))
+            Spacer(Modifier.weight(1f))
+            if (editor != null) {
+                IconButton(onClick = { toggleChecklistAtCursor(editor) }, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Filled.CheckCircle, contentDescription = "Checklista på den här raden", tint = c.accent)
+                }
+            }
         }
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
@@ -417,18 +460,32 @@ private fun NoteDetail(note: Note, showBack: Boolean, onBack: () -> Unit) {
             Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 28.dp)) {
                 Text(longDate(note.modified), Modifier.fillMaxWidth(), style = Type.footnote,
                     color = c.secondaryLabel, textAlign = TextAlign.Center)
+                val status = editor?.status
+                if (status != null) {
+                    Text(status, Modifier.fillMaxWidth().padding(top = 4.dp), style = Type.footnote,
+                        color = if (editor.failed) c.destructive else c.secondaryLabel, textAlign = TextAlign.Center)
+                }
                 Spacer(Modifier.height(14.dp))
-                SelectionContainer {
-                    Column {
-                        Text(note.title, style = Type.noteTitle, color = c.label, modifier = Modifier.semantics { heading() })
-                        Spacer(Modifier.height(10.dp))
-                        when {
-                            note.locked -> Text("Den här anteckningen är låst. Öppna den på en Apple-enhet.",
-                                style = Type.body, color = c.secondaryLabel)
-                            note.body == null -> Text("Texten i den här anteckningen kunde inte läsas.",
-                                style = Type.body, color = c.secondaryLabel)
-                            note.lines != null -> StyledLines(note.lines)
-                            else -> Text(note.body, style = Type.body, color = c.label)
+                Text(note.title, style = Type.noteTitle, color = c.label, modifier = Modifier.semantics { heading() })
+                Spacer(Modifier.height(10.dp))
+                when {
+                    note.locked -> Text("Den här anteckningen är låst. Öppna den på en Apple-enhet.",
+                        style = Type.body, color = c.secondaryLabel)
+                    editor != null -> EditableBody(editor)
+                    note.body == null -> Text("Texten i den här anteckningen kunde inte läsas.",
+                        style = Type.body, color = c.secondaryLabel)
+                    else -> {
+                        val why = when {
+                            !signedIn -> "Logga in på iCloud för att ändra anteckningen."
+                            doc?.readOnly != null || doc == null ->
+                                "Den här anteckningen kan bara läsas här: den har formatering som appen inte skriver ännu (rubriker, listor, länkar eller bilagor)."
+                            else -> null
+                        }
+                        if (why != null) {
+                            Text(why, Modifier.padding(bottom = 10.dp), style = Type.footnote, color = c.secondaryLabel)
+                        }
+                        SelectionContainer {
+                            if (note.lines != null) StyledLines(note.lines) else Text(note.body, style = Type.body, color = c.label)
                         }
                     }
                 }
@@ -436,6 +493,137 @@ private fun NoteDetail(note: Note, showBack: Boolean, onBack: () -> Unit) {
             }
         }
     }
+}
+
+/** The text after the title, editable, with Notes' round checkboxes in front of checklist lines. */
+@Composable
+private fun EditableBody(editor: NoteEditor) {
+    val c = LocalNotesColors.current
+    val density = LocalDensity.current
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val transform = remember(editor.lines, c) { LineStyles(editor.lines, c) }
+    Box(Modifier.fillMaxWidth()) {
+        BasicTextField(
+            value = editor.field,
+            onValueChange = { applyEdit(editor, it) },
+            textStyle = Type.body.copy(color = c.label),
+            cursorBrush = SolidColor(c.accent),
+            visualTransformation = transform,
+            onTextLayout = { layout = it },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 200.dp)
+                .semantics { contentDescription = "Anteckningens text" },
+        )
+        val l = layout
+        if (l != null) {
+            var at = 0
+            val length = l.layoutInput.text.length
+            for ((k, p) in editor.lines.drop(1).withIndex()) {
+                if (at > length) break
+                if (p.kind == "checklist") {
+                    val line = l.getLineForOffset(at)
+                    val mid = (l.getLineTop(line) + l.getLineBottom(line)) / 2
+                    val index = k + 1
+                    Box(
+                        Modifier.offset(x = (-8).dp, y = with(density) { mid.toDp() } - 20.dp).size(40.dp)
+                            .clip(androidx.compose.foundation.shape.CircleShape)
+                            .clickable { toggleChecked(editor, index) }
+                            .semantics {
+                                contentDescription = (if (p.checked) "Klar: " else "Inte klar: ") + p.text
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) { CheckCircle(p.checked) }
+                }
+                at += p.text.length + 1
+            }
+        }
+    }
+}
+
+/** Checklist lines indented past their checkbox, ticked ones dimmed, extra title lines bold. */
+private class LineStyles(val lines: List<NoteDoc.Paragraph>, val c: NotesColors) : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val b = AnnotatedString.Builder(text)
+        var at = 0
+        for (p in lines.drop(1)) {
+            val end = at + p.text.length
+            if (end > text.length) break
+            val paragraphEnd = minOf(end + 1, text.length)
+            if (p.kind == "checklist") {
+                if (paragraphEnd > at) {
+                    b.addStyle(ParagraphStyle(textIndent = TextIndent(firstLine = 30.sp, restLine = 30.sp)), at, paragraphEnd)
+                }
+                if (p.checked && end > at) b.addStyle(SpanStyle(color = c.secondaryLabel), at, end)
+            } else if (p.kind == "title" && end > at) {
+                b.addStyle(SpanStyle(fontWeight = FontWeight.Bold), at, end)
+            }
+            at = end + 1
+        }
+        return TransformedText(b.toAnnotatedString(), OffsetMapping.Identity)
+    }
+}
+
+private fun toggleChecked(editor: NoteEditor, index: Int) {
+    val lines = editor.lines.toMutableList()
+    val p = lines.getOrNull(index) ?: return
+    if (p.kind != "checklist") return
+    lines[index] = p.copy(checked = !p.checked)
+    editor.change(lines, editor.field)
+}
+
+/** The checklist button: the line with the cursor becomes a checklist item, or plain text again. */
+private fun toggleChecklistAtCursor(editor: NoteEditor) {
+    val text = editor.field.text
+    val cursor = editor.field.selection.start.coerceIn(0, text.length)
+    val index = text.substring(0, cursor).count { it == '\n' } + 1
+    val lines = editor.lines.toMutableList()
+    val p = lines.getOrNull(index) ?: return
+    lines[index] = if (p.kind == "checklist") NoteDoc.Paragraph(p.text, "body") else NoteDoc.Paragraph(p.text, "checklist")
+    editor.change(lines, editor.field)
+}
+
+/**
+ * Typing: the new text's lines are matched to the old ones so each keeps its kind and tick. A
+ * line made by Enter continues the list it was made from, and Enter on an empty checklist item
+ * ends the list instead, as in Notes.
+ */
+private fun applyEdit(editor: NoteEditor, value: TextFieldValue) {
+    val oldText = editor.field.text
+    if (value.text == oldText) {
+        editor.field = value
+        return
+    }
+    val lines = editor.lines
+    if (value.text.length == oldText.length + 1 && value.selection.collapsed) {
+        val p = value.selection.start - 1
+        if (p >= 0 && value.text[p] == '\n' && value.text.removeRange(p, p + 1) == oldText) {
+            val index = oldText.substring(0, p).count { it == '\n' } + 1
+            val line = lines.getOrNull(index)
+            if (line != null && line.kind == "checklist" && line.text.isEmpty()) {
+                val out = lines.toMutableList()
+                out[index] = NoteDoc.Paragraph("", "body")
+                editor.change(out, TextFieldValue(oldText, TextRange(p)))
+                return
+            }
+        }
+    }
+    val old = lines.drop(1)
+    val texts = value.text.split("\n")
+    val out = mutableListOf(lines[0])
+    for (op in SequenceMatcher(old.map { it.text }, texts).opcodes()) {
+        when (op.tag) {
+            "equal" -> for (k in 0 until op.i2 - op.i1) out.add(old[op.i1 + k])
+            "replace", "insert" -> for (k in 0 until op.j2 - op.j1) {
+                val t = texts[op.j1 + k]
+                if (op.tag == "replace" && k < op.i2 - op.i1) {
+                    out.add(old[op.i1 + k].copy(text = t))
+                } else {
+                    val from = if (out.size > 1) out.last() else old.getOrNull(op.i1)
+                    out.add(NoteDoc.Paragraph(t, if (from?.kind == "checklist") "checklist" else "body"))
+                }
+            }
+        }
+    }
+    editor.change(out, value)
 }
 
 /** A note's lines as Notes draws them: checklists with round checkboxes, lists, headings. */

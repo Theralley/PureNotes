@@ -157,7 +157,8 @@ class IcloudSession(context: Context, private val onAccount: (Account?) -> Unit)
 
     /** One CloudKit call on the Notes database, made from inside the page. */
     suspend fun notesCall(route: String, body: JSONObject): JSONObject {
-        require(route == "records/query" || route == "records/lookup") { "route not allowed" }
+        require(route == "records/query" || route == "records/lookup" ||
+            (route == "records/modify" && NoteWriter.isNoteUpdate(body))) { "route not allowed" }
         val acc = account ?: throw SignedOut()
         val url = "${acc.ckHost}${Notes.CONTAINER_PATH}/$route?${acc.clientQuery}"
         val id = ids.incrementAndGet()

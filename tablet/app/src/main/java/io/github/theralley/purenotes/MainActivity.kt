@@ -174,6 +174,20 @@ private fun App(state: AppState, session: IcloudSession) {
                     state.syncedThisLaunch = false
                     state.message = "Utloggad. Anteckningarna är borttagna från plattan."
                 },
+                editorFor = { note, lines ->
+                    NoteEditor(
+                        note.id, lines, scope,
+                        saver = { base, target -> NoteWriter.save(session, note.id, base, target) },
+                        onSaved = { saved ->
+                            val keep = state.notes.firstOrNull { it.id == saved.id }
+                            val merged = saved.copy(folderId = saved.folderId ?: keep?.folderId)
+                            state.notes = (listOf(merged) + state.notes.filter { it.id != saved.id })
+                                .sortedByDescending { it.modified }
+                            val snapshot = state.notes
+                            scope.launch(Dispatchers.IO) { Notes.save(state.cacheFile, snapshot) }
+                        },
+                    )
+                },
             )
         }
     }
