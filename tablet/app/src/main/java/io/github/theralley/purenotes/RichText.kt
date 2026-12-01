@@ -1,5 +1,8 @@
 package io.github.theralley.purenotes
 
+import io.github.theralley.purenotes.Proto.allBytes
+import io.github.theralley.purenotes.Proto.bytes
+import io.github.theralley.purenotes.Proto.int
 import java.io.ByteArrayInputStream
 import java.util.Base64
 import java.util.zip.GZIPInputStream
