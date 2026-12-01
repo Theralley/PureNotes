@@ -25,6 +25,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -91,18 +95,27 @@ internal fun EditableBody(editor: NoteEditor, saved: List<RichText.Line>?) {
     val c = LocalNotesColors.current
     val density = LocalDensity.current
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    var tapY by remember { mutableStateOf<Float?>(null) }
     val transform = remember(editor.lines, saved, c) { LineStyles(editor.lines, savedSpans(editor.lines, saved), c) }
     val body = editor.lines.drop(1)
     val numbers = remember(editor.lines) { numbers(body) }
     Box(Modifier.fillMaxWidth()) {
         BasicTextField(
             value = editor.field,
-            onValueChange = { applyEdit(editor, it) },
+            onValueChange = { v ->
+                applyEdit(editor, tappedLineEnd(v, editor.field, layout, tapY))
+                if (v.selection != editor.field.selection || v.text != editor.field.text) tapY = null
+            },
             textStyle = Type.body.copy(color = c.label),
             cursorBrush = SolidColor(c.accent),
             visualTransformation = transform,
             onTextLayout = { layout = it },
             modifier = Modifier.fillMaxWidth().heightIn(min = 200.dp)
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        tapY = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).position.y
+                    }
+                }
                 .semantics { contentDescription = "Anteckningens text" },
         )
         val l = layout
@@ -148,6 +161,19 @@ internal fun EditableBody(editor: NoteEditor, saved: List<RichText.Line>?) {
             }
         }
     }
+}
+
+/**
+ * A tap past the end of a line puts the cursor after the line's (hidden) break, which is where
+ * the next line starts. If the tap was on the line above that, the cursor goes back to the end
+ * of the line that was tapped.
+ */
+private fun tappedLineEnd(v: TextFieldValue, old: TextFieldValue, layout: TextLayoutResult?, tapY: Float?): TextFieldValue {
+    if (layout == null || tapY == null || v.text != old.text || !v.selection.collapsed || v.selection == old.selection) return v
+    val s = v.selection.start
+    if (s <= 0 || s > v.text.length || v.text[s - 1] != '\n') return v
+    val tapped = layout.getLineForVerticalPosition(tapY)
+    return if (tapped < layout.getLineForOffset(s)) v.copy(selection = TextRange(s - 1)) else v
 }
 
 /** The saved formatting of each line still as it was saved; a line being changed has none yet. */
