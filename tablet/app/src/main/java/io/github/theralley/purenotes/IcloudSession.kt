@@ -73,7 +73,7 @@ class IcloudSession(context: Context, private val onAccount: (Account?) -> Unit)
             // Apple's sign-in runs in an idmsa.apple.com iframe inside icloud.com.
             setAcceptThirdPartyCookies(webView, true)
         }
-        val debuggable = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+        val debuggable = (webView.context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         if (debuggable) WebView.setWebContentsDebuggingEnabled(true)
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
