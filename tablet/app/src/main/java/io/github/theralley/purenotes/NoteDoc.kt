@@ -157,7 +157,9 @@ class NoteDoc private constructor(
         checkTarget(target)
         require(target.sumOf { it.text.length + 1 } <= MAX_UNITS) { "the changed note would be too long" }
         val old = paragraphs()
-        require(old.isNotEmpty() && target[0].copy(checked = false) == old[0].copy(checked = false)) {
+        // A first line that is a checklist item keeps its tick as it is; any other first line is
+        // compared without one, as the SDK compares it.
+        require(old.isNotEmpty() && target[0] == (if (old[0].kind == "checklist") old[0] else old[0].copy(checked = false))) {
             "the title line must stay exactly as it is"
         }
         val newText = target.joinToString("") { it.text + "\n" }
@@ -231,7 +233,6 @@ class NoteDoc private constructor(
         //    id and what a device set in field 3.
         val was = lineStyles()
         val styles = ArrayList<Style?>()
-        val usedIds = HashSet<String>()
         for ((k, pair) in target.zip(matchLines(old, target)).withIndex()) {
             val (p, i) = pair
             val before = if (i != null) was[i] else null
@@ -240,12 +241,11 @@ class NoteDoc private constructor(
                 // text, an indented title): the SDK never writes one, and this app leaves its
                 // style exactly as it is.
                 styles.add(was[0])
-                was[0]?.checklist?.let { usedIds.add(it) }
                 continue
             }
             val way = before?.direction
             val align = before?.align
-            val uid = (if (before != null && before.kind == CHECK) before.checklist else null)?.takeIf { usedIds.add(it) }
+            val uid = if (before != null && before.kind == CHECK) before.checklist else null
             val indent = p.indent.toLong().takeIf { it != 0L }
             val quote = if (p.quote) 1L else null
             styles.add(

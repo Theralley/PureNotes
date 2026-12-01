@@ -181,7 +181,8 @@ class NoteDocTest {
         val packed = packedOf("a link")
         val doc = NoteDoc.parse(packed)
         val before = RichText.decode(packed)
-        val i = before.indices.first { k -> before[k].spans.any { it.link != null } }
+        // The last linked line: in this note every line, the title too, carries the link.
+        val i = before.indices.last { k -> before[k].spans.any { it.link != null } }
         // First make the linked line long, then change one character at its end. The second
         // change is too big to compare character by character.
         val long = doc.paragraphs().toMutableList()
