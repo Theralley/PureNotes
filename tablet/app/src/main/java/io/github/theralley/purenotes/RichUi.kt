@@ -44,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -137,11 +138,15 @@ private fun RichLine(line: RichText.Line, number: Int, atts: Map<String, AttView
         NoteText.SUBHEADING -> 6.dp
         else -> 0.dp
     }
-    Row(Modifier.padding(start = (line.indent * 24).dp, top = top).height(IntrinsicSize.Min)) {
-        if (line.quote) {
-            Box(Modifier.width(3.dp).fillMaxHeight().clip(RoundedCornerShape(2.dp)).background(c.separator))
-            Spacer(Modifier.width(12.dp))
-        }
+    val bar = c.separator
+    Row(
+        Modifier.padding(start = (line.indent * 24).dp, top = top).then(
+            if (line.quote) Modifier.drawBehind {
+                drawRoundRect(bar, size = androidx.compose.ui.geometry.Size(3.dp.toPx(), size.height),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))
+            }.padding(start = 15.dp) else Modifier
+        ),
+    ) {
         if (marker != null) {
             Box(Modifier.width(if (line.kind == NoteText.CHECKLIST) 32.dp else 26.dp)) { marker() }
         }
