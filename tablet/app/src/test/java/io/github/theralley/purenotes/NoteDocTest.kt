@@ -15,6 +15,23 @@ import java.util.Base64
 class NoteDocTest {
     private val vectors = JSONObject(javaClass.getResource("/notedoc-vectors.json")!!.readText())
 
+    /**
+     * Notes the SDK leaves alone and this app writes: what the app reads instead. Every other
+     * case is the SDK's, byte for byte.
+     */
+    private val extended = mapOf<String, (List<NoteDoc.Paragraph>) -> List<NoteDoc.Paragraph>>(
+        "heading is other" to { ps -> ps.mapIndexed { i, p -> if (i == 2) p.copy(kind = "heading") else p } },
+        "bulleted is other" to { ps -> ps.mapIndexed { i, p -> if (i == 2) p.copy(kind = "bulleted") else p } },
+        "indent field 4" to { ps -> ps.mapIndexed { i, p -> if (i == 2) p.copy(indent = 1) else p } },
+        "a link" to { ps -> ps },
+    )
+
+    private fun packedOf(name: String): String {
+        val cases = vectors.getJSONArray("parse")
+        for (i in 0 until cases.length()) if (cases.getJSONObject(i).getString("name") == name) return cases.getJSONObject(i).getString("packed")
+        throw AssertionError(name)
+    }
+
     private fun paragraphs(a: JSONArray) = (0 until a.length()).map {
         val p = a.getJSONArray(it)
         NoteDoc.Paragraph(p.getString(0), p.getString(1), p.getBoolean(2))
@@ -31,8 +48,11 @@ class NoteDocTest {
                 val doc = NoteDoc.parse(c.getString("packed"))
                 if (c.has("error")) failures += "$name: read, the SDK refuses it"
                 else {
-                    if (doc.paragraphs() != paragraphs(c.getJSONArray("paragraphs"))) failures += "$name: other lines"
-                    if ((doc.readOnly != null) != c.getBoolean("readOnly")) failures += "$name: read-only ${doc.readOnly}"
+                    val ext = extended[name]
+                    val want = paragraphs(c.getJSONArray("paragraphs")).let { ext?.invoke(it) ?: it }
+                    if (doc.paragraphs() != want) failures += "$name: other lines"
+                    val readOnly = if (ext != null) false else c.getBoolean("readOnly")
+                    if ((doc.readOnly != null) != readOnly) failures += "$name: read-only ${doc.readOnly}"
                 }
             } catch (e: NoteDoc.ParseError) {
                 if (!c.has("error")) failures += "$name: not read"
@@ -51,8 +71,14 @@ class NoteDocTest {
             var n = 0
             val ids = { n++; ByteArray(16) { (n and 0xff).toByte() } }
             try {
+                val target = paragraphs(c.getJSONArray("target"))
                 val out = NoteDoc.parse(c.getString("packed"))
-                    .edit(paragraphs(c.getJSONArray("target")), NoteDoc.unhex(c.getString("replica")), ids)
+                    .edit(target, NoteDoc.unhex(c.getString("replica")), ids)
+                if (name == "read-only note") {
+                    // A bulleted note, which this app writes and the SDK does not.
+                    if (out.paragraphs() != target) failures += "$name: other lines"
+                    continue
+                }
                 when {
                     c.has("error") -> failures += "$name: changed, the SDK refuses (${c.getString("error")})"
                     !out.encodeRaw().contentEquals(Base64.getDecoder().decode(c.getString("expected"))) ->
@@ -105,5 +131,48 @@ class NoteDocTest {
                "parent":{"recordName":"F"},"fields":{"Attachments":{"value":[]}}}"""
         )
         NoteWriter.buildUpdate(record, "new", "s", 1)
+    }
+
+    @Test
+    fun headingsListsIndentsAndQuotesAreWrittenAndReadBack() {
+        var doc = NoteDoc.parse(packedOf("heading is other"))
+        val base = doc.paragraphs()
+        val target = base.toMutableList().apply {
+            add(NoteDoc.Paragraph("en punkt", "bulleted"))
+            add(NoteDoc.Paragraph("ett steg in", "bulleted", indent = 1))
+            add(NoteDoc.Paragraph("ett", "numbered"))
+            add(NoteDoc.Paragraph("kod()", "mono"))
+            add(NoteDoc.Paragraph("citerat", "body", quote = true))
+            add(NoteDoc.Paragraph("Underrubrik", "subheading"))
+            add(NoteDoc.Paragraph("klar", "checklist", checked = true, indent = 2))
+            set(3, this[3].copy(kind = "dashed"))
+        }
+        doc = doc.edit(target, NoteWriter.REPLICA)
+        val back = NoteDoc.parse(doc.encode())
+        assertEquals(target, back.paragraphs())
+        assertEquals(null, back.readOnly)
+        // A second change on top: a list item back to text, a level out.
+        val again = target.toMutableList().apply {
+            set(target.size - 2, this[target.size - 2].copy(kind = "body"))
+            set(target.size - 6, this[target.size - 6].copy(indent = 0))
+        }
+        assertEquals(again, NoteDoc.parse(back.edit(again, NoteWriter.REPLICA).encode()).paragraphs())
+    }
+
+    @Test
+    fun formattingStaysOnTheTextItWasOnAndTypedTextHasNone() {
+        val packed = packedOf("a link")
+        val before = RichText.decode(packed)
+        val linked = before.indices.filter { i -> before[i].spans.any { it.link != null } }
+        assertTrue("the vector has a link", linked.isNotEmpty())
+        val doc = NoteDoc.parse(packed)
+        val lines = doc.paragraphs().toMutableList()
+        lines.add(NoteDoc.Paragraph("ny rad", "body"))
+        val out = doc.edit(lines, NoteWriter.REPLICA)
+        val after = RichText.decode(out.encode())
+        for (i in linked) assertEquals(before[i].text, after[i].text)
+        for (i in linked) assertEquals(before[i].spans, after[i].spans)
+        val typed = after.first { it.text == "ny rad" }
+        assertTrue(typed.spans.isEmpty())
     }
 }

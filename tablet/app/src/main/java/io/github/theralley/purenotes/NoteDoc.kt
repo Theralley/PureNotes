@@ -17,23 +17,33 @@ import java.util.zip.Inflater
  * A port of `notes_doc.py` in the private ICLOUD-SDK (the code that has written real notes
  * since 2026-11-23), kept line for line so the two agree byte for byte: the unit tests replay
  * vectors the Python code produced. Every rule there is here for a reason a device taught it
- * (a Mac that duplicated a note, a tick that did not stick), so change both or neither.
+ * (a Mac that duplicated a note, a tick that did not stick).
  *
- * Only title, body and checklist lines are written. A note holding anything else (a heading, a
- * list, a link, an attachment, a table) reads with [readOnly] set, and is never changed.
+ * The SDK writes title, body and checklist lines. This port also writes headings, lists,
+ * monospaced lines, indents and block quotes, and keeps the character formatting (bold, a link,
+ * a font) of the text it keeps. On a note the SDK can change, both still write the same bytes.
+ * A note holding anything else (an attachment, a table, a style no one has seen) reads with
+ * [readOnly] set, and is never changed.
  */
 class NoteDoc private constructor(
     val text: String,
     internal val pieces: List<Piece>,
     internal val clocks: List<Pair<String, List<Long>>>,
-    internal val runs: List<Pair<Int, Style?>>,
+    internal val runs: List<Run>,
     private val head: LongArray,
 ) {
     /** Why this note may not be changed here, or null when it may. */
     var readOnly: String? = null
         private set
 
-    data class Paragraph(val text: String, val kind: String = "body", val checked: Boolean = false)
+    /** A line. [indent] is the list level; [quote] a block quote, as Notes draws them. */
+    data class Paragraph(
+        val text: String,
+        val kind: String = "body",
+        val checked: Boolean = false,
+        val indent: Int = 0,
+        val quote: Boolean = false,
+    )
 
     class ParseError(message: String) : Exception(message)
     class ReadOnly(message: String) : Exception(message)
@@ -56,13 +66,33 @@ class NoteDoc private constructor(
         val checklist: String? = null,
         val done: Boolean = false,
         val direction: Long? = null,
+        /** Field 2 when it is not the natural alignment (4). */
+        val align: Long? = null,
+        /** Field 4, the list level, when not 0. */
+        val indent: Long? = null,
+        /** Field 7, a numbered item's number. */
+        val start: Long? = null,
+        /** Field 8, a block quote, when not 0. */
+        val quote: Long? = null,
     ) {
         fun kindName(): String = when {
             kind == TITLE -> "title"
             kind == null || kind == BODY -> "body"
-            kind == CHECK && checklist != null -> "checklist"
-            else -> "other"
+            kind == CHECK -> if (checklist != null) "checklist" else "other"
+            else -> KIND_NAMES[kind] ?: "other"
         }
+    }
+
+    /** A run of characters with one paragraph style and one character format. */
+    internal data class Run(val length: Int, val style: Style?, val marks: Marks? = null)
+
+    /**
+     * A run's character format as Notes wrote it (font 3, weight 5, underline 6, strikethrough
+     * 7, link 9), kept as bytes and written back unchanged on the characters it covered.
+     */
+    internal class Marks(val raw: ByteArray) {
+        override fun equals(other: Any?) = other is Marks && raw.contentEquals(other.raw)
+        override fun hashCode() = raw.contentHashCode()
     }
 
     private var stylesCache: Array<Style?>? = null
@@ -70,7 +100,7 @@ class NoteDoc private constructor(
     private fun styleAt(): Array<Style?> {
         stylesCache?.let { return it }
         val out = ArrayList<Style?>()
-        for ((length, style) in runs) repeat(length) { out.add(style) }
+        for (run in runs) repeat(run.length) { out.add(run.style) }
         return out.toTypedArray().also { stylesCache = it }
     }
 
@@ -86,9 +116,20 @@ class NoteDoc private constructor(
             val last = at + size - 1
             val style = if (last >= 0 && last < styles.size) styles[last] else null
             val kind = style?.kindName() ?: "body"
-            out.add(Paragraph(line, kind, style != null && kind == "checklist" && style.done))
+            out.add(
+                Paragraph(
+                    line, kind, style != null && kind == "checklist" && style.done,
+                    (style?.indent ?: 0L).toInt(), (style?.quote ?: 0L) != 0L,
+                )
+            )
             at += size
         }
+        return out
+    }
+
+    private fun marksAt(): List<Marks?> {
+        val out = ArrayList<Marks?>()
+        for (run in runs) repeat(run.length) { out.add(run.marks) }
         return out
     }
 
@@ -193,28 +234,58 @@ class NoteDoc private constructor(
         for ((p, i) in target.zip(matchLines(old, target))) {
             val before = if (i != null) was[i] else null
             val way = before?.direction
+            val align = before?.align
             val uid = if (before != null && before.kind == CHECK) before.checklist else null
+            val indent = p.indent.toLong().takeIf { it != 0L }
+            val quote = if (p.quote) 1L else null
             styles.add(
                 when (p.kind) {
-                    "title" -> Style(TITLE, direction = way)
-                    "checklist" -> Style(CHECK, uid ?: hex(newId()), p.checked, way)
-                    else -> Style(BODY, direction = way)
+                    "title" -> Style(TITLE, direction = way, align = align)
+                    "checklist" -> Style(
+                        CHECK, uid ?: hex(newId()), p.checked, way, align, indent,
+                        before?.start?.takeIf { before.kind == CHECK }, quote,
+                    )
+                    else -> {
+                        val code = KIND_CODES.getValue(p.kind)
+                        Style(
+                            code, direction = way, align = align, indent = indent,
+                            start = before?.start?.takeIf { before.kind == code }, quote = quote,
+                        )
+                    }
                 }
             )
         }
-        val runs = ArrayList<Pair<Int, Style?>>()
+        // Each kept character keeps its format; typed characters have none.
+        val oldMarks = marksAt()
+        val newMarks = ArrayList<Marks?>(newText.length)
+        for (p in out) {
+            if (p.marker || p.dead) continue
+            repeat(p.length) { k -> newMarks.add(if (p.new) null else oldMarks.getOrNull(p.old + k)) }
+        }
+        require(newMarks.size == newText.length) { "the text and its format do not line up" }
+        val runs = ArrayList<Run>()
+        var pos = 0
         for ((p, s) in target.zip(styles)) {
-            val n = p.text.length + 1
-            if (runs.isNotEmpty() && s.kind == TITLE && runs.last().second == s) {
-                runs[runs.size - 1] = (runs.last().first + n) to runs.last().second
-            } else {
-                runs.add(n to s)
+            val end = pos + p.text.length + 1
+            var a = pos
+            while (a < end) {
+                var b = a + 1
+                while (b < end && newMarks[b] == newMarks[a]) b++
+                val m = newMarks[a]
+                val last = runs.lastOrNull()
+                if (last != null && a == pos && s.kind == TITLE && last.style == s && last.marks == m) {
+                    runs[runs.size - 1] = last.copy(length = last.length + (b - a))
+                } else {
+                    runs.add(Run(b - a, s, m))
+                }
+                a = b
             }
+            pos = end
         }
 
         // 3. Every kept character whose line style changed gets this writer's newer timestamp.
         val newStyles = ArrayList<Style?>()
-        for ((length, style) in runs) repeat(length) { newStyles.add(style) }
+        for (run in runs) repeat(run.length) { newStyles.add(run.style) }
         val restamped = restamp(out, styleAt(), newStyles, r to stamp)
         val usedStamp = if (restamped.any { it.ts == (r to stamp) }) 1 else 0
         val mine = clocks[r - 1].second + listOf(0L, 0L)
@@ -270,18 +341,23 @@ class NoteDoc private constructor(
             entries.sub(1, e.bytes())
         }
         note.sub(4, entries.bytes())
-        for ((length, style) in runs) {
-            val run = Buf().int(1, length.toLong())
+        for (r in runs) {
+            val run = Buf().int(1, r.length.toLong())
+            val style = r.style
             if (style != null) {
                 val ps = Buf()
                 if (style.kind != null) ps.int(1, style.kind.toLong())
-                ps.int(2, NATURAL.toLong())
+                ps.int(2, style.align ?: NATURAL.toLong())
                 if (style.direction != null) ps.int(3, style.direction)
+                if (style.indent != null) ps.int(4, style.indent)
                 if (style.checklist != null) {
                     ps.sub(5, Buf().sub(1, unhex(style.checklist)).int(2, if (style.done) 1 else 0).bytes())
                 }
+                if (style.start != null) ps.int(7, style.start)
+                if (style.quote != null) ps.int(8, style.quote)
                 run.sub(2, ps.bytes())
             }
+            if (r.marks != null) run.raw(r.marks.raw)
             note.sub(5, run.bytes())
         }
         val doc = Buf().int(1, head[1]).int(2, head[2]).sub(3, note.bytes())
@@ -296,7 +372,15 @@ class NoteDoc private constructor(
         private const val END = 0xFFFFFFFFL
         private val RUN_FIELDS = setOf(1, 2, 13)
         private val DATA_DETECTOR = "x-apple-data-detectors:".toByteArray()
-        private val STYLE_FIELDS = setOf(1, 2, 3, 5, 9)
+        private val STYLE_FIELDS = setOf(1, 2, 3, 4, 5, 7, 8, 9)
+        private val MARK_FIELDS = setOf(3, 5, 6, 7, 9)
+        private val KIND_NAMES = mapOf(
+            1 to "heading", 2 to "subheading", 4 to "mono",
+            100 to "dashed", 101 to "bulleted", 102 to "numbered",
+        )
+        private val KIND_CODES = mapOf("body" to BODY) + KIND_NAMES.entries.associate { it.value to it.key }
+        /** The kinds of line written here. */
+        val KINDS = setOf("title", "body", "checklist") + KIND_NAMES.values
         private val SUB_FIELDS = setOf(1, 2, 3, 4, 5)
         private val NOTE_FIELDS = setOf(2, 3, 4, 5)
         private const val ATTACHMENT = '￼'
@@ -392,17 +476,34 @@ class NoteDoc private constructor(
             }
             checkWriters(pieces, clocks, why)
 
-            val runs = ArrayList<Pair<Int, Style?>>()
+            val runs = ArrayList<Run>()
             for (rawRun in all(note, 5)) {
                 val run = fields(rawRun)
-                var extra = numbers(run) - RUN_FIELDS
-                if (extra == setOf(9) && one(run, 9).startsWith(DATA_DETECTOR)) extra = emptySet()
-                if (extra.isNotEmpty()) why.add("formatting this app does not write (bold, a link, a font?)")
+                // A data detector's link is Apple's own guess, and is not kept.
+                val detected = has(run, 9) && run.count { it.number == 9 } == 1 && one(run, 9).startsWith(DATA_DETECTOR)
+                val extra = numbers(run) - RUN_FIELDS
+                if ((extra - MARK_FIELDS).isNotEmpty()) why.add("formatting this app does not write")
+                var marks: Marks? = null
+                val kept = run.filter { it.number in MARK_FIELDS && !(it.number == 9 && detected) }
+                if (kept.isNotEmpty()) {
+                    val b = Buf()
+                    try {
+                        for (f in kept) when (f.wire) {
+                            0 -> b.int(f.number, f.int)
+                            2 -> b.sub(f.number, f.bytes!!)
+                            else -> why.add("formatting this app does not write")
+                        }
+                        marks = Marks(b.bytes())
+                    } catch (e: IllegalArgumentException) {
+                        why.add("formatting this app does not write")
+                    }
+                }
                 var style: Style? = null
                 if (has(run, 2)) {
                     val ps = fields(one(run, 2))
-                    if ((numbers(ps) - STYLE_FIELDS).isNotEmpty()) why.add("a paragraph style this app does not write (an indent?)")
-                    if (has(ps, 2) && intOr(ps, 2) != NATURAL.toLong()) why.add("a line that is not aligned naturally")
+                    if ((numbers(ps) - STYLE_FIELDS).isNotEmpty()) why.add("a paragraph style this app does not write")
+                    if (has(ps, 2) && intOr(ps, 2) !in 0L..4L) why.add("a line aligned in a way this app does not know")
+                    if (has(ps, 4) && intOr(ps, 4) !in 0L..100L) why.add("an indent this app does not know")
                     var checklist: String? = null
                     var done = false
                     if (has(ps, 5)) {
@@ -418,11 +519,15 @@ class NoteDoc private constructor(
                         checklist,
                         done,
                         if (has(ps, 3)) intOr(ps, 3) else null,
+                        if (has(ps, 2)) intOr(ps, 2).takeIf { it != NATURAL.toLong() } else null,
+                        if (has(ps, 4)) intOr(ps, 4).takeIf { it != 0L } else null,
+                        if (has(ps, 7)) intOr(ps, 7) else null,
+                        if (has(ps, 8)) intOr(ps, 8).takeIf { it != 0L } else null,
                     )
                 }
-                runs.add(toInt(intOr(run, 1)) to style)
+                runs.add(Run(toInt(intOr(run, 1)), style, marks))
             }
-            if (runs.sumOf { it.first.toLong() } != text.length.toLong()) {
+            if (runs.sumOf { it.length.toLong() } != text.length.toLong()) {
                 throw IllegalArgumentException("styles that do not cover the text")
             }
             val result = NoteDoc(text, pieces, clocks, runs, head)
@@ -430,7 +535,7 @@ class NoteDoc private constructor(
             if (live != text.length.toLong()) why.add("an edit history that does not add up to the text")
             if (ATTACHMENT in text) why.add("an attachment")
             if (result.paragraphs().any { it.kind == "other" }) {
-                why.add("a heading, a list or another style this app does not write")
+                why.add("a kind of line this app does not write")
             }
             result.readOnly = why.distinct().joinToString("; ").ifEmpty { null }
             return result
@@ -452,10 +557,10 @@ class NoteDoc private constructor(
                 }
                 // Python's ord(c) < 32 per code point; every such code point is one UTF-16 unit.
                 require(p.text.none { it.code < 32 && it != '\t' }) { "a line may not hold control characters" }
-                require(p.kind == "title" || p.kind == "body" || p.kind == "checklist") {
-                    "only title, body and checklist lines are written"
-                }
+                require(p.kind in KINDS) { "a kind of line this app does not write" }
                 require(!p.checked || p.kind == "checklist") { "only a checklist line can be ticked" }
+                require(p.indent in 0..100) { "an indent out of range" }
+                require(p.kind != "title" || (p.indent == 0 && !p.quote)) { "a title line has no indent or quote" }
             }
         }
 
@@ -566,10 +671,12 @@ class NoteDoc private constructor(
         }
 
         private fun key(style: Style?): List<Any?> {
-            if (style == null) return listOf("body", null, false, null)
+            if (style == null) return listOf("body", null, false, null, 0L, 0L)
             val name = style.kindName()
-            return if (name == "checklist") listOf(name, style.checklist, style.done, style.direction)
-            else listOf(name, null, false, style.direction)
+            val level = style.indent ?: 0L
+            val quote = style.quote ?: 0L
+            return if (name == "checklist") listOf(name, style.checklist, style.done, style.direction, level, quote)
+            else listOf(name, null, false, style.direction, level, quote)
         }
 
         private fun restamp(
@@ -792,6 +899,10 @@ class NoteDoc private constructor(
             fun int(number: Int, value: Long) = varint((number shl 3).toLong()).varint(value)
             fun sub(number: Int, data: ByteArray): Buf {
                 varint((number shl 3 or 2).toLong()).varint(data.size.toLong())
+                out.write(data)
+                return this
+            }
+            fun raw(data: ByteArray): Buf {
                 out.write(data)
                 return this
             }
