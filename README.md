@@ -1,11 +1,27 @@
 # PureNotes
 
-> 📱 **New: [PureNotes for tablets](tablet/README.md)** signs in to iCloud right on the device.
-> Read, tick and edit your Apple Notes without a Mac or a backup.
+Your Apple Notes on Android. There are two ways in:
 
-An easy way of viewing (and soon editing) your Apple Notes on your android device
+## 📱 PureNotes for tablets: straight from iCloud
 
-How to use:
+**[tablet/](tablet/README.md)** signs in to iCloud right on the device. No Mac, no backup, no
+file copying. Read your notes, and change them too:
+
+- ✅ Tick off "mjölk" and it is ticked on your iPhone a few seconds later.
+- ✍️ Type, press Enter, add checklist items. It saves itself.
+- 🔠 Headings, lists, indents and quotes, from the **Aa** menu.
+- **F** *K* <u>U</u> ~~S~~ and links on any text you select or type.
+- 📎 Tables, photos, scans and drawings show up in the note.
+- 🌙 Dark mode, split view, search, and offline reading.
+
+Every save reads the note first and is checked against a few hundred edits made by a tested
+reference implementation, so your Mac never ends up with a second copy of your shopping list.
+[Read more](tablet/README.md).
+
+## 💾 PureNotes classic: from a backup
+
+The original app reads notes out of an iOS backup:
+
 - use [AndroidRestore](https://github.com/Lrdsnow/AndroidRestore) to get your notes
 - install PureNotes
 - allow all file access perms

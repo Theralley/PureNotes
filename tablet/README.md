@@ -11,7 +11,8 @@ No export, no backup to copy over, no file permissions. Just sign in to iCloud a
 |---|---|
 | ✅ **Checklists** | Round checkboxes, just like Notes. Tap to tick, tap again to untick. |
 | ✍️ **Editing** | Type, press Enter, add items. It saves itself a moment after you stop. |
-| 🔠 **Aa** | Make a line a heading, subheading, monospaced, or a bulleted, dashed, numbered or check list. Indent it, or make it a quote. Bold, links and the rest stay on the text they were on. |
+| 🔠 **Aa** | Make a line a heading, subheading, monospaced, or a bulleted, dashed, numbered or check list. Indent it, or make it a quote. |
+| 🅱️ **F K U S Länk** | Bold, italic, underline, strikethrough and links on the text you select. With nothing selected, it applies to what you type next. Typed text carries on the format before it, as in Notes. |
 | 🎨 **Looks like Notes** | Headings, bulleted, dashed and numbered lists, block quotes, monospaced text, **bold**, *italic*, underline, ~~strikethrough~~ and tappable links. |
 | 📎 **Attachments** | Tables, photos, drawings and scanned documents (every page) show up in the note. Tap a picture to see it full screen. #Tags too. |
 | 🔎 **Search** | Searches titles and text, across every note. |
@@ -52,9 +53,9 @@ So the app is careful:
 - **One shot.** The change goes out once, tagged with the version it was based on, so iCloud
   itself refuses it if the note moved underneath.
 - **Its own name.** The tablet signs its edits with its own writer id.
-- **Formatting stays put.** Each character you didn't touch keeps its bold, link or font; text you
-  type is plain. A heading or list round-tripped through the tablet reads back on a Mac exactly
-  as it was.
+- **Formatting stays put.** Each character you didn't touch keeps its bold, link and font, byte
+  for byte. Only the characters you formatted are rewritten. A heading or list round-tripped
+  through the tablet reads back on a Mac exactly as it was.
 
 ## What it doesn't do (yet)
 
