@@ -14,6 +14,8 @@ data class Note(
     val modified: Long,
     val locked: Boolean,
     val folderId: String?,
+    /** The lines after the title, with their paragraph styles (checklists, lists, headings). */
+    val lines: List<NoteText.Line>? = null,
 )
 
 object Notes {
@@ -60,6 +62,13 @@ object Notes {
             }
         } else null
         val body = text?.let { bodyOf(it) }
+        val lines = if (text != null && packed != null) {
+            try {
+                NoteText.decodeLines(packed).drop(1).dropLastWhile { it.text.isBlank() }
+            } catch (e: NoteText.ParseException) {
+                null
+            }
+        } else null
         val folder = (field(record, "Folder") as? JSONObject)?.optString("recordName")
         val modified = (field(record, "ModificationDate") as? Number)?.toLong() ?: 0L
         return Note(
@@ -70,6 +79,7 @@ object Notes {
             modified = modified,
             locked = locked,
             folderId = folder,
+            lines = lines,
         )
     }
 
@@ -89,6 +99,11 @@ object Notes {
                 put("id", n.id); put("title", n.title); put("body", n.body ?: JSONObject.NULL)
                 put("snippet", n.snippet); put("modified", n.modified); put("locked", n.locked)
                 put("folderId", n.folderId ?: JSONObject.NULL)
+                n.lines?.let { ls ->
+                    put("lines", JSONArray().apply {
+                        for (l in ls) put(JSONArray().put(l.text).put(l.kind).put(l.checked).put(l.indent))
+                    })
+                }
             })
         }
         val tmp = File(file.parentFile, file.name + ".tmp")
@@ -110,6 +125,12 @@ object Notes {
                     modified = o.optLong("modified"),
                     locked = o.optBoolean("locked"),
                     folderId = if (o.isNull("folderId")) null else o.getString("folderId"),
+                    lines = o.optJSONArray("lines")?.let { ls ->
+                        (0 until ls.length()).map { j ->
+                            val l = ls.getJSONArray(j)
+                            NoteText.Line(l.getString(0), l.getInt(1), l.getBoolean(2), l.optInt(3))
+                        }
+                    },
                 )
             }
         } catch (e: Exception) {

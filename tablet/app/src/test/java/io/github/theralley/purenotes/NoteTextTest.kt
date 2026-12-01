@@ -13,6 +13,9 @@ class NoteTextTest {
         "eJzjYBCaxsjBIMAg1c8oJO+Zl314W0FxTmZxSSJXbtbhbTnZXElFh7elKHyY3zuPS0qAiwWkFqgaTGswgkUYgSJSUmBag0lK" +
             "jIsDKPcfCPiB6uBsJRkuKS4BBkYmZhZWNnYOTi5uHl4+fiEmDikgZtTi4OARApnJAmTxAVnMAiwA49McoQ=="
 
+    // "Lista\nmjölk\nbröd\n": title, then two checklist lines, the first ticked.
+    private val checklist = "eJzjYBBK5WAQYJCKFxL2ySwuSeTKzTq8LSebK6no8LYULi0ODjYhFqACFi05IEuKIx3IEuESYEQDAoxAeVaEPAMaEGAAAKicDIU="
+
     @Test
     fun decodesWebNote() {
         assertEquals("Inköpslista\nmjölk\nbröd 🍞\n", NoteText.decode(packed))
@@ -26,6 +29,22 @@ class NoteTextTest {
         java.util.zip.GZIPOutputStream(out).use { it.write(zlibbed) }
         val gz = java.util.Base64.getEncoder().encodeToString(out.toByteArray())
         assertEquals("Inköpslista\nmjölk\nbröd 🍞\n", NoteText.decode(gz))
+    }
+
+    @Test
+    fun webNoteLinesAreTitleThenBody() {
+        val lines = NoteText.decodeLines(packed)
+        assertEquals(listOf("Inköpslista", "mjölk", "bröd 🍞"), lines.map { it.text })
+        assertEquals(NoteText.TITLE, lines[0].kind)
+        assertEquals(NoteText.BODY, lines[1].kind)
+    }
+
+    @Test
+    fun checklistLines() {
+        assertEquals(
+            listOf(NoteText.Line("Lista", 0), NoteText.Line("mjölk", 103, true), NoteText.Line("bröd", 103, false)),
+            NoteText.decodeLines(checklist),
+        )
     }
 
     @Test(expected = NoteText.ParseException::class)

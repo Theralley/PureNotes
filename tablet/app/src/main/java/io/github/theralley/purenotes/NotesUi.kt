@@ -2,6 +2,7 @@ package io.github.theralley.purenotes
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +29,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.Lock
@@ -425,6 +427,7 @@ private fun NoteDetail(note: Note, showBack: Boolean, onBack: () -> Unit) {
                                 style = Type.body, color = c.secondaryLabel)
                             note.body == null -> Text("Texten i den här anteckningen kunde inte läsas.",
                                 style = Type.body, color = c.secondaryLabel)
+                            note.lines != null -> StyledLines(note.lines)
                             else -> Text(note.body, style = Type.body, color = c.label)
                         }
                     }
@@ -432,6 +435,68 @@ private fun NoteDetail(note: Note, showBack: Boolean, onBack: () -> Unit) {
                 Spacer(Modifier.height(48.dp))
             }
         }
+    }
+}
+
+/** A note's lines as Notes draws them: checklists with round checkboxes, lists, headings. */
+@Composable
+private fun StyledLines(lines: List<NoteText.Line>) {
+    val c = LocalNotesColors.current
+    var number = 0
+    Column {
+        for (line in lines) {
+            number = if (line.kind == NoteText.NUMBERED) number + 1 else 0
+            val indent = (line.indent * 24).dp
+            when (line.kind) {
+                NoteText.CHECKLIST -> Row(
+                    Modifier.padding(start = indent, top = 3.dp, bottom = 3.dp)
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = (if (line.checked) "Klar: " else "Inte klar: ") + line.text
+                        },
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    CheckCircle(line.checked)
+                    Spacer(Modifier.width(10.dp))
+                    Text(line.text, style = Type.body,
+                        color = if (line.checked) c.secondaryLabel else c.label,
+                        modifier = Modifier.padding(top = 1.dp))
+                }
+                NoteText.BULLETED, NoteText.DASHED, NoteText.NUMBERED -> Row(Modifier.padding(start = indent)) {
+                    val marker = when (line.kind) {
+                        NoteText.BULLETED -> "•"
+                        NoteText.DASHED -> "–"
+                        else -> "$number."
+                    }
+                    Text(marker, style = Type.body, color = c.label, modifier = Modifier.width(26.dp))
+                    Text(line.text, style = Type.body, color = c.label)
+                }
+                NoteText.HEADING -> Text(line.text, style = Type.title2, color = c.label,
+                    modifier = Modifier.padding(top = 8.dp, bottom = 2.dp).semantics { heading() })
+                NoteText.SUBHEADING -> Text(line.text, style = Type.headline.copy(fontSize = 19.sp), color = c.label,
+                    modifier = Modifier.padding(top = 6.dp, bottom = 2.dp).semantics { heading() })
+                NoteText.TITLE -> Text(line.text, style = Type.noteTitle, color = c.label)
+                NoteText.MONO -> Text(line.text,
+                    style = Type.body.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 15.sp),
+                    color = c.label, modifier = Modifier.padding(start = indent))
+                else -> Text(line.text.ifEmpty { " " }, style = Type.body, color = c.label,
+                    modifier = Modifier.padding(start = indent))
+            }
+        }
+    }
+}
+
+@Composable
+private fun CheckCircle(checked: Boolean) {
+    val c = LocalNotesColors.current
+    Box(
+        Modifier.padding(top = 1.dp).size(22.dp).clip(androidx.compose.foundation.shape.CircleShape)
+            .then(
+                if (checked) Modifier.background(c.accent)
+                else Modifier.border(1.5.dp, c.secondaryLabel, androidx.compose.foundation.shape.CircleShape)
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (checked) Icon(Icons.Filled.Check, contentDescription = null, tint = c.card, modifier = Modifier.size(16.dp))
     }
 }
 
