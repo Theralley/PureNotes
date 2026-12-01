@@ -186,10 +186,10 @@ class NoteDocTest {
         // First make the linked line long, then change one character at its end. The second
         // change is too big to compare character by character.
         val long = doc.paragraphs().toMutableList()
-        long[i] = long[i].copy(text = long[i].text + " " + "x".repeat(700))
+        long[i] = plus(long[i], " " + "x".repeat(700))
         val first = NoteDoc.parse(doc.edit(long, NoteWriter.REPLICA).encode())
         val more = first.paragraphs().toMutableList()
-        more[i] = more[i].copy(text = more[i].text + "y")
+        more[i] = plus(more[i], "y")
         val after = RichText.decode(first.edit(more, NoteWriter.REPLICA).encode())
         assertEquals(before[i].spans.filter { it.link != null }, after[i].spans.filter { it.link != null })
     }
@@ -218,4 +218,8 @@ class NoteDocTest {
         val again = NoteDoc.parse(out.edit(back, NoteWriter.REPLICA).encode())
         assertEquals(doc.paragraphs(), again.paragraphs())
     }
+
+    /** [p] with [t] typed at its end, as plain text. */
+    private fun plus(p: NoteDoc.Paragraph, t: String) =
+        p.copy(text = p.text + t, format = if (p.format.isEmpty()) p.format else p.format + List(t.length) { NoteDoc.Fmt.PLAIN })
 }
