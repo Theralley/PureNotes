@@ -73,3 +73,8 @@ Carthage/Build/
 **/fastlane/screenshots/**/*.png
 **/fastlane/metadata/android/*/images/**/*.png
 **/fastlane/test_output
+tablet/.gradle/
+tablet/build/
+tablet/app/build/
+tablet/local.properties
+*.keystore
