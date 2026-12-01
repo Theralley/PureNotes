@@ -104,7 +104,7 @@ internal fun EditableBody(editor: NoteEditor, saved: List<RichText.Line>?) {
             value = editor.field,
             onValueChange = { v ->
                 applyEdit(editor, tappedLineEnd(v, editor.field, layout, tapY))
-                if (v.selection != editor.field.selection || v.text != editor.field.text) tapY = null
+                tapY = null
             },
             textStyle = Type.body.copy(color = c.label),
             cursorBrush = SolidColor(c.accent),
@@ -129,14 +129,14 @@ internal fun EditableBody(editor: NoteEditor, saved: List<RichText.Line>?) {
                 val top = with(density) { l.getLineTop(first).toDp() }
                 val bottom = with(density) { l.getLineBottom(last).toDp() }
                 val firstBottom = with(density) { l.getLineBottom(first).toDp() }
-                val level = (p.indent.coerceAtMost(8) * LEVEL_SP).dp
+                val level = with(density) { (p.indent.coerceAtMost(8) * LEVEL_SP).sp.toDp() }
                 if (p.quote) {
                     Box(
                         Modifier.offset(x = level, y = top).width(3.dp).height(bottom - top)
                             .clip(RoundedCornerShape(2.dp)).background(c.separator)
                     )
                 }
-                val x = level + (if (p.quote) QUOTE_SP.dp else 0.dp)
+                val x = level + (if (p.quote) with(density) { QUOTE_SP.sp.toDp() } else 0.dp)
                 when (p.kind) {
                     "checklist" -> {
                         val index = k + 1
@@ -197,7 +197,10 @@ private class LineStyles(
         // Every line is a paragraph of its own. Compose already starts a new line at each
         // paragraph, so the line breaks are shown as zero-width spaces: a real one inside a
         // paragraph would add an empty line. Same length, so offsets map one to one.
-        val b = AnnotatedString.Builder(AnnotatedString(text.text.replace('\n', '\u200B'), text.spanStyles))
+        // A last line that is still empty has no paragraph of its own to start a line, so the
+        // break before it stays a real one.
+        val shown = text.text.replace('\n', '\u200B').let { if (text.text.endsWith('\n')) it.dropLast(1) + "\n" else it }
+        val b = AnnotatedString.Builder(AnnotatedString(shown, text.spanStyles))
         var at = 0
         for ((i, p) in lines.withIndex()) {
             if (i == 0) continue
@@ -307,7 +310,7 @@ internal fun FormatMenu(editor: NoteEditor) {
             item("1.  Numrerad lista", Type.body, current?.kind == "numbered") { setKind(editor, "numbered") }()
             item("◯  Checklista", Type.body, current?.kind == "checklist") { setKind(editor, "checklist") }()
             HorizontalDivider()
-            item("Öka indrag", Type.body, false) { changeLines(editor) { p -> if (p.kind == "title") p else p.copy(indent = minOf(p.indent + 1, 8)) } }()
+            item("Öka indrag", Type.body, false) { changeLines(editor) { p -> if (p.kind == "title") p else if (p.indent >= 8) p else p.copy(indent = p.indent + 1) } }()
             item("Minska indrag", Type.body, false) { changeLines(editor) { p -> p.copy(indent = maxOf(p.indent - 1, 0)) } }()
             item(if (current?.quote == true) "Ta bort citat" else "Citat", Type.body, current?.quote == true) {
                 val on = current?.quote != true

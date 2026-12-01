@@ -175,4 +175,21 @@ class NoteDocTest {
         val typed = after.first { it.text == "ny rad" }
         assertTrue(typed.spans.isEmpty())
     }
+
+    @Test
+    fun aSmallEditInAVeryLongFormattedLineKeepsTheFormatting() {
+        val packed = packedOf("a link")
+        val doc = NoteDoc.parse(packed)
+        val before = RichText.decode(packed)
+        val i = before.indices.first { k -> before[k].spans.any { it.link != null } }
+        // First make the linked line long, then change one character at its end. The second
+        // change is too big to compare character by character.
+        val long = doc.paragraphs().toMutableList()
+        long[i] = long[i].copy(text = long[i].text + " " + "x".repeat(700))
+        val first = NoteDoc.parse(doc.edit(long, NoteWriter.REPLICA).encode())
+        val more = first.paragraphs().toMutableList()
+        more[i] = more[i].copy(text = more[i].text + "y")
+        val after = RichText.decode(first.edit(more, NoteWriter.REPLICA).encode())
+        assertEquals(before[i].spans.filter { it.link != null }, after[i].spans.filter { it.link != null })
+    }
 }

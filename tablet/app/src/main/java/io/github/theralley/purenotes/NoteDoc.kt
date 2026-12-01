@@ -157,7 +157,7 @@ class NoteDoc private constructor(
         checkTarget(target)
         require(target.sumOf { it.text.length + 1 } <= MAX_UNITS) { "the changed note would be too long" }
         val old = paragraphs()
-        require(old.isNotEmpty() && target[0] == old[0].copy(checked = false)) {
+        require(old.isNotEmpty() && target[0].copy(checked = false) == old[0].copy(checked = false)) {
             "the title line must stay exactly as it is"
         }
         val newText = target.joinToString("") { it.text + "\n" }
@@ -183,7 +183,7 @@ class NoteDoc private constructor(
             clocks.filter { it.second.size > 1 }.map { it.second[1] - 1 } + listOf(0L)).max()
 
         // 1. The text: tombstone what goes, splice in what comes, keep every id.
-        val (deleted, inserts) = plan(text, newText)
+        val (deleted, inserts) = plan(text, newText, rich = runs.any { it.marks != null })
         val out = ArrayList<Piece>()
         fun addInserts(at: Int) {
             val chunks = inserts.remove(at) ?: return
@@ -231,18 +231,21 @@ class NoteDoc private constructor(
         //    id and what a device set in field 3.
         val was = lineStyles()
         val styles = ArrayList<Style?>()
+        val usedIds = HashSet<String>()
         for ((k, pair) in target.zip(matchLines(old, target)).withIndex()) {
             val (p, i) = pair
             val before = if (i != null) was[i] else null
-            if (k == 0 && p.kind != "title") {
-                // A first line styled as something else than a title (a heading, plain text):
-                // the SDK never writes one, and this app leaves its style exactly as it is.
+            if (k == 0 && (p.kind != "title" || p.indent != 0 || p.quote)) {
+                // A first line styled as something else than a plain title (a heading, plain
+                // text, an indented title): the SDK never writes one, and this app leaves its
+                // style exactly as it is.
                 styles.add(was[0])
+                was[0]?.checklist?.let { usedIds.add(it) }
                 continue
             }
             val way = before?.direction
             val align = before?.align
-            val uid = if (before != null && before.kind == CHECK) before.checklist else null
+            val uid = (if (before != null && before.kind == CHECK) before.checklist else null)?.takeIf { usedIds.add(it) }
             val indent = p.indent.toLong().takeIf { it != 0L }
             val quote = if (p.quote) 1L else null
             styles.add(
@@ -567,8 +570,8 @@ class NoteDoc private constructor(
                 require(p.kind in KINDS) { "a kind of line this app does not write" }
                 require(!p.checked || p.kind == "checklist") { "only a checklist line can be ticked" }
                 require(p.indent in 0..100) { "an indent out of range" }
-                require(p.kind != "title" || (p.indent == 0 && !p.quote)) { "a title line has no indent or quote" }
             }
+            for (p in target.drop(1)) require(p.kind != "title" || (p.indent == 0 && !p.quote)) { "a title line has no indent or quote" }
         }
 
         private fun matchLines(old: List<Paragraph>, target: List<Paragraph>): List<Int?> {
@@ -597,7 +600,7 @@ class NoteDoc private constructor(
          * Lines are matched first, then characters inside the lines that changed. Diffed by code
          * point and split into lines as Python's `splitlines` does, so the result is the SDK's.
          */
-        private fun plan(old: String, new: String): Pair<Ranges, LinkedHashMap<Int, MutableList<String>>> {
+        private fun plan(old: String, new: String, rich: Boolean = false): Pair<Ranges, LinkedHashMap<Int, MutableList<String>>> {
             val deleted = ArrayList<Pair<Int, Int>>()
             val inserts = LinkedHashMap<Int, MutableList<String>>()
             val a = Cps(old)
@@ -625,13 +628,24 @@ class NoteDoc private constructor(
                     emit(op.tag, a0, a1, b0, b1)
                     continue
                 }
-                if ((a1 - a0).toLong() * (b1 - b0) > MAX_DIFF) {
-                    emit("replace", a0, a1, b0, b1)
+                var x0 = a0
+                var x1 = a1
+                var y0 = b0
+                var y1 = b1
+                if (rich && (a1 - a0).toLong() * (b1 - b0) > MAX_DIFF) {
+                    // Too big to compare character by character. The SDK replaces the whole block,
+                    // which would also wipe its bold and links; with formatting in the note, the
+                    // unchanged start and end of the block are kept first.
+                    while (x0 < x1 && y0 < y1 && a.cps[x0] == b.cps[y0]) { x0++; y0++ }
+                    while (x1 > x0 && y1 > y0 && a.cps[x1 - 1] == b.cps[y1 - 1]) { x1--; y1-- }
+                }
+                if ((x1 - x0).toLong() * (y1 - y0) > MAX_DIFF || x0 == x1 || y0 == y1) {
+                    emit(if (x0 == x1) "insert" else if (y0 == y1) "delete" else "replace", x0, x1, y0, y1)
                     continue
                 }
-                val chars = SequenceMatcher(a.cps.slice(a0 until a1), b.cps.slice(b0 until b1))
+                val chars = SequenceMatcher(a.cps.slice(x0 until x1), b.cps.slice(y0 until y1))
                 for (c in chars.opcodes()) {
-                    if (c.tag != "equal") emit(c.tag, a0 + c.i1, a0 + c.i2, b0 + c.j1, b0 + c.j2)
+                    if (c.tag != "equal") emit(c.tag, x0 + c.i1, x0 + c.i2, y0 + c.j1, y0 + c.j2)
                 }
             }
             return Ranges(deleted) to inserts
@@ -678,12 +692,13 @@ class NoteDoc private constructor(
         }
 
         private fun key(style: Style?): List<Any?> {
-            if (style == null) return listOf("body", null, false, null, 0L, 0L)
+            if (style == null) return listOf("body", null, false, null, 0L, 0L, 4L, null)
             val name = style.kindName()
             val level = style.indent ?: 0L
             val quote = style.quote ?: 0L
-            return if (name == "checklist") listOf(name, style.checklist, style.done, style.direction, level, quote)
-            else listOf(name, null, false, style.direction, level, quote)
+            val align = style.align ?: 4L
+            return if (name == "checklist") listOf(name, style.checklist, style.done, style.direction, level, quote, align, style.start)
+            else listOf(name, null, false, style.direction, level, quote, align, style.start)
         }
 
         private fun restamp(
